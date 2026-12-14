@@ -54,9 +54,9 @@ function PlaylistCard({
       </div>
       {expanded && (
         <div className="flex flex-col gap-[var(--spacing-8)]">
-          {playlist.songs.map((song) => (
+          {playlist.songs.map((song, i) => (
             <button
-              key={song.songId}
+              key={`${i}:${song.songId}`}
               onClick={() => onToggleSong(song.songId)}
               className="flex cursor-pointer items-center gap-[var(--spacing-8)] border-none bg-transparent p-0 text-left"
             >
@@ -66,6 +66,7 @@ function PlaylistCard({
               />
               <span className="text-body-small text-[var(--color-text-inverse)]">
                 {song.title}
+                <span className="text-[var(--color-text-inverse-2)]"> · {song.artist}</span>
               </span>
             </button>
           ))}

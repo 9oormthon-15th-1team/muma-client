@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ScreenLayout, ScreenHeader, StatCard } from '../../components/ui'
 
 interface MatchingScreenProps {
@@ -7,9 +8,14 @@ interface MatchingScreenProps {
   matchedCount: number
   processingCount: number
   progress: number
+  title?: string
+  subtitle?: string
+  doneLabel?: string
+  notice?: string
+  footer?: ReactNode
 }
 
-function VinylMatching() {
+export function VinylMatching() {
   // 로딩 화면과 동일한 LP — 주황 호가 바깥→안 링마다 방향을 교차하며 회전 (CW, CCW, CW, CCW). 퍼센트 없이 센터 라벨/구멍만.
   return (
     <svg
@@ -36,10 +42,22 @@ function VinylMatching() {
   )
 }
 
-export function MatchingScreen({ onBack, playlistCount, totalSongs, matchedCount, processingCount, progress }: MatchingScreenProps) {
+export function MatchingScreen({
+  onBack,
+  playlistCount,
+  totalSongs,
+  matchedCount,
+  processingCount,
+  progress,
+  title = 'Spotify로 옮기는 중이에요',
+  subtitle = '선택한 플레이리스트와 곡을 Spotify에서 매칭하고 있어요.',
+  doneLabel = '매칭 완료',
+  notice = '창을 닫지 말고 잠시만 기다려주세요',
+  footer,
+}: MatchingScreenProps) {
   return (
     <ScreenLayout onBack={onBack}>
-      <ScreenHeader title="Spotify로 옮기는 중이에요" subtitle="선택한 플레이리스트와 곡을 Spotify에서 매칭하고 있어요." />
+      <ScreenHeader title={title} subtitle={subtitle} />
 
       <div className="flex w-full shrink-0 justify-center">
         <VinylMatching />
@@ -55,13 +73,14 @@ export function MatchingScreen({ onBack, playlistCount, totalSongs, matchedCount
       </div>
 
       <div className="flex w-full shrink-0 gap-[var(--spacing-16)]">
-        <StatCard label="매칭 완료" value={`${matchedCount}곡`} filled />
+        <StatCard label={doneLabel} value={`${matchedCount}곡`} filled />
         <StatCard label="처리 중" value={`${processingCount}곡`} />
       </div>
 
       <div className="flex h-[var(--size-button-height)] w-full shrink-0 items-center justify-center">
-        <span className="animate-blink loading-dots text-body text-[var(--color-bg-secondary)]">창을 닫지 말고 잠시만 기다려주세요</span>
+        <span className="animate-blink loading-dots text-body text-[var(--color-bg-secondary)]">{notice}</span>
       </div>
+      {footer}
     </ScreenLayout>
   )
 }

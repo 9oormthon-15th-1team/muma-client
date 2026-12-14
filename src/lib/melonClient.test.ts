@@ -37,6 +37,18 @@ describe('classifyMelonSessionHtml', () => {
       `),
     ).toBe('LOGGED_IN')
   })
+
+  test('모든 페이지에 있는 공통 스크립트 주소는 로그아웃 신호로 보지 않는다', () => {
+    expect(
+      classifyMelonSessionHtml('https://www.melon.com/mymusic/playlist/mymusicplaylist_list.htm', `
+        <head><script src="https://accounts.melon.com/resource/script/web/member/melonweb_member_external.js"></script></head>
+      `),
+    ).toBe('LOGGED_IN')
+  })
+
+  test('최종 URL이 멜론 로그인 도메인이면 로그아웃으로 판정한다', () => {
+    expect(classifyMelonSessionHtml('https://accounts.melon.com/login/login.htm', '')).toBe('LOGGED_OUT')
+  })
 })
 
 describe('getMemberKeyFromCookie', () => {

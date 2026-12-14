@@ -2,9 +2,11 @@ import { PrimaryButton } from '../../components/ui'
 
 interface MainScreenProps {
   onStart: () => void
+  label?: string
+  disabled?: boolean
 }
 
-export function MainScreen({ onStart }: MainScreenProps) {
+export function MainScreen({ onStart, label = '시작하기', disabled }: MainScreenProps) {
   return (
     <div className="relative h-[var(--size-popup-height)] w-[var(--size-popup-width)] overflow-hidden bg-[var(--color-bg-default)]">
       {/* Vinyl record background (inline SVG — img-as-SVG was not painting in popup) */}
@@ -32,11 +34,11 @@ export function MainScreen({ onStart }: MainScreenProps) {
         <circle cx="433" cy="434" r="18" fill="#343A3A" />
       </svg>
 
-      {/* Top: line + MuMa branding */}
+      {/* Top: line + muma branding */}
       <div className="absolute right-[var(--spacing-20)] top-[var(--spacing-20)] flex flex-col items-end gap-[var(--spacing-4)]">
         <img src="/assets/line-top.svg" alt="" className="w-[339px]" />
         <p className="text-logo text-[var(--color-brand-primary)]">
-          MuMa
+          muma
         </p>
       </div>
 
@@ -46,8 +48,8 @@ export function MainScreen({ onStart }: MainScreenProps) {
           <p>나만의</p>
           <p>플레이리스트 옮기기</p>
         </div>
-        <PrimaryButton variant="outline" onClick={onStart}>
-          시작하기
+        <PrimaryButton variant="outline" disabled={disabled} onClick={onStart}>
+          {label}
         </PrimaryButton>
       </div>
     </div>

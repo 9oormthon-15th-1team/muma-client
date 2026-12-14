@@ -148,3 +148,12 @@
   33%  { content: '..'; }
   66%  { content: '...'; }
 }
+
+.muma-service { color-scheme: light; }
+.muma-service button { padding: 8px 12px; border: 1px solid #ccd4dc; border-radius: 8px; background: white; cursor: pointer; margin: 4px 0; font-size: 13px; }
+.muma-service button:hover { border-color: #e96824; }
+.muma-service button:disabled { opacity: .45; cursor: default; }
+.muma-service button:focus-visible, .muma-service select:focus-visible { outline: 2px solid #e96824; outline-offset: 2px; }
+.muma-service select { width: 100%; padding: 8px; background: white; border: 1px solid #ccd4dc; border-radius: 6px; }
+.muma-service h2 { font-weight: 700; margin: 16px 0 8px; }
+.muma-service a { color: #b64912; text-decoration: underline; }

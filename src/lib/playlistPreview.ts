@@ -65,6 +65,9 @@ export function songSelectionKey(playlistSeq: string, songId: string): string {
   return `${playlistSeq}:${songId}`
 }
 
+// 같은 곡이 한 목록에 여러 번 있을 수 있어 순서를 포함한 키로 선택을 저장한다.
+export const songKeys = (p: Playlist) => p.songs.map((s, i) => ({ key: `${p.seq}:${i + 1}:${s.songId}`, songId: s.songId }))
+
 export function groupPreviewByPlaylist(
   playlists: Playlist[],
   preview: MelonTrackResult[],

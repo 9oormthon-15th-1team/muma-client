@@ -12,10 +12,6 @@ chrome.runtime.onMessage.addListener(
     sendResponse: (r: CheckMelonSessionResponse | ExtractAllResponse) => void,
   ) => {
     if (msg?.type === 'CHECK_MELON_SESSION') {
-      console.info('[muma] CHECK_MELON_SESSION received', {
-        href: location.href,
-        readyState: document.readyState,
-      })
       checkMelonSession(msg.memberKey)
         .then((result) => sendResponse({ ok: true, result }))
         .catch((err: unknown) => {
@@ -27,16 +23,9 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (msg?.type !== 'EXTRACT_ALL') return
-    console.info('[muma] EXTRACT_ALL received', {
-      href: location.href,
-      readyState: document.readyState,
-    })
     extractAll(msg.memberKey)
       .then((result) => {
-        console.info('[muma] EXTRACT_ALL completed', {
-          playlistCount: result.playlists.length,
-        })
-        sendResponse({ ok: true, result })
+          sendResponse({ ok: true, result })
       })
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err)

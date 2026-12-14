@@ -18,7 +18,7 @@ export function IconArrow({ expanded, onClick }: { expanded: boolean; onClick?: 
       className="glass flex size-[var(--size-icon-lg)] cursor-pointer items-center justify-center rounded-[var(--radius-9)] border-none bg-[var(--color-bg-secondary)]"
     >
       <img
-        src={expanded ? '/assets/icon-chevron-down.svg' : '/assets/icon-chevron-up.svg'}
+        src={expanded ? '/assets/icon-chevron-up.svg' : '/assets/icon-chevron-down.svg'}
         alt=""
         className="size-[var(--size-icon-md)]"
       />
