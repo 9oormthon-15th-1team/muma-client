@@ -1,10 +1,36 @@
-name: Feature
-description: 새 기능이나 개선 아이디어를 제안합니다.
-title: "[Feature] "
+name: 기능 제안
+description: 아직 작업 단위로 쪼개기 전의 기능 제안이나 개선 아이디어를 등록합니다.
+title: "[기능] "
 labels:
   - enhancement
 type: Feature
 body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      options:
+        - 소스
+        - 매칭
+        - Spotify
+        - YouTube Music
+        - UX
+        - 결과 리포트
+        - 빌드
+        - QA
+        - 문서
+    validations:
+      required: true
+
+  - type: input
+    id: requirement
+    attributes:
+      label: 연결 요구사항
+      description: 연결할 Notion 요구사항 ID가 있으면 적어 주세요.
+      placeholder: "예: FR-008"
+    validations:
+      required: false
+
   - type: textarea
     id: summary
     attributes:
@@ -22,12 +48,35 @@ body:
       required: false
 
   - type: textarea
+    id: user-value
+    attributes:
+      label: 사용자 가치
+      description: 사용자가 얻는 이점을 적어 주세요.
+    validations:
+      required: true
+
+  - type: textarea
     id: acceptance
     attributes:
-      label: 완료 기준
-      description: 어떤 상태가 되면 완료로 볼 수 있는지 적어 주세요.
+      label: 완료 조건 초안
+      description: 아직 확정 전이라도 완료 조건 초안을 적어 주세요.
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
     validations:
       required: false
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 제안 우선순위
+      options:
+        - P0
+        - P1
+        - P2
+        - Needs triage
+    validations:
+      required: true
 
   - type: textarea
     id: notes

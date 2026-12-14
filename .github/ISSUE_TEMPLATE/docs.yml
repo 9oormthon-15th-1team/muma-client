@@ -1,10 +1,32 @@
 name: Documentation
 description: 문서 추가나 수정 요청을 등록합니다.
-title: "[Docs] "
+title: "[문서] "
 labels:
   - documentation
 type: Task
 body:
+  - type: dropdown
+    id: doc-type
+    attributes:
+      label: 문서 유형
+      options:
+        - README
+        - 설정 가이드
+        - API 계약
+        - PRD / 요구사항 동기화
+        - 릴리즈 노트
+        - 기타
+    validations:
+      required: true
+
+  - type: input
+    id: requirement
+    attributes:
+      label: 연결 요구사항
+      placeholder: "예: NFR-006"
+    validations:
+      required: false
+
   - type: textarea
     id: summary
     attributes:
@@ -20,6 +42,17 @@ body:
       description: 문서가 필요한 이유나 참고할 내용을 적어 주세요.
     validations:
       required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 조건
+      placeholder: |
+        - [ ] 문서가 현재 구현과 일치한다.
+        - [ ] 명령어와 환경변수가 검증되었다.
+        - [ ] 관련 링크가 최신이다.
+    validations:
+      required: true
 
   - type: textarea
     id: references

@@ -1,0 +1,89 @@
+name: 기술 조사
+description: 구현 전 조사가 필요한 기술 검토 작업을 등록합니다.
+title: "[조사] "
+labels:
+  - task
+type: Task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        기술 조사는 바로 구현하지 않고, 선택지/리스크/권고안을 정리하기 위한 티켓입니다.
+        결과가 확정되면 별도 구현 티켓으로 쪼개 주세요.
+
+  - type: input
+    id: requirement
+    attributes:
+      label: 연결 요구사항
+      placeholder: "예: FR-005, FR-006"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      options:
+        - 소스
+        - 매칭
+        - Spotify
+        - YouTube Music
+        - UX
+        - 결과 리포트
+        - 빌드
+        - QA
+        - 문서
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 우선순위
+      options:
+        - P0
+        - P1
+        - P2
+    validations:
+      required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: 확인할 질문
+      description: 이 조사로 결정해야 하는 질문을 적어 주세요.
+      placeholder: "예: YouTube Music 플레이리스트 생성은 어떤 API/방식으로 구현 가능한가?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: options
+    attributes:
+      label: 비교할 선택지
+      placeholder: |
+        - Option A:
+        - Option B:
+        - Option C:
+    validations:
+      required: false
+
+  - type: textarea
+    id: deliverable
+    attributes:
+      label: 산출물
+      description: 조사 완료 시 남길 산출물을 적어 주세요.
+      placeholder: |
+        - 권고안
+        - 구현 리스크
+        - 후속 이슈 목록
+    validations:
+      required: true
+
+  - type: textarea
+    id: timebox
+    attributes:
+      label: 타임박스
+      description: 조사에 쓸 최대 시간을 적어 주세요.
+      placeholder: "예: 0.5d, 1d"
+    validations:
+      required: true
