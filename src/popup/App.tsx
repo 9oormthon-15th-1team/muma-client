@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, createJob, google, itemKey, recoverPending, type Job } from '../service/client'
 import { songKeys, songSelectionKey } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
@@ -50,7 +50,11 @@ export function App() {
   const [reviewed, setReviewed] = useState<string[]>([])
   const [history, setHistory] = useState<Job[]>([])
 
+  // busy는 다시 그려진 뒤에야 버튼을 막으므로, 그 전의 연타는 ref로 막는다.
+  const running = useRef(false)
   const run = async (action: () => Promise<void>) => {
+    if (running.current) return
+    running.current = true
     setBusy(true)
     setError('')
     try {
@@ -59,6 +63,7 @@ export function App() {
       const message = e instanceof Error ? e.message : '처리하지 못했습니다.'
       setError(messages[message] ?? message)
     } finally {
+      running.current = false
       setBusy(false)
     }
   }
@@ -240,6 +245,7 @@ export function App() {
       return (
         <MatchingScreen
           onBack={goHome}
+          platform="ytmusic"
           playlistCount={new Set(items.map((i) => i.source.playlistId)).size}
           totalSongs={total}
           matchedCount={done}

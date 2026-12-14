@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react'
+import type { TargetPlatform } from '../../lib/types'
+import { PLATFORM_LABELS } from '../../lib/platform'
 import { ScreenLayout, ScreenHeader, StatCard } from '../../components/ui'
 
 interface MatchingScreenProps {
   onBack: () => void
+  platform: TargetPlatform
   playlistCount: number
   totalSongs: number
   matchedCount: number
@@ -44,13 +47,14 @@ export function VinylMatching() {
 
 export function MatchingScreen({
   onBack,
+  platform,
   playlistCount,
   totalSongs,
   matchedCount,
   processingCount,
   progress,
-  title = 'Spotify로 옮기는 중이에요',
-  subtitle = '선택한 플레이리스트와 곡을 Spotify에서 매칭하고 있어요.',
+  title = `${PLATFORM_LABELS[platform]}로 옮기는 중이에요`,
+  subtitle = `선택한 플레이리스트와 곡을 ${PLATFORM_LABELS[platform]}에서 매칭하고 있어요.`,
   doneLabel = '매칭 완료',
   notice = '창을 닫지 말고 잠시만 기다려주세요',
   footer,

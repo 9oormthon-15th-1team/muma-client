@@ -1,11 +1,12 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import type {
   CheckMelonSessionResponse,
   MelonSessionResult,
   Playlist,
-  SpotifyTrack,
+  TargetPlatform,
+  TrackCandidate,
 } from '../../lib/types'
-import { previewMelonTracks } from '../../api/client'
+import { previewMelonTracks, previewYoutubeTracks } from '../../api/client'
 import {
   buildExportTrackIds,
   buildPlaylistExportJobs,
@@ -21,11 +22,15 @@ import { loadSession, saveSession } from '../../popup/sessionState'
 import { initialMigrationState, migrationReducer } from '../../popup/migration'
 import {
   getSpotifyStatus,
+  getYoutubeStatus,
   requestSpotifyExport,
+  requestYoutubeExport,
   spotifyLogin,
   spotifyLogout,
+  youtubeLogin,
 } from '../../popup/backgroundMessages'
 import { extractFromMelon, openMelonLogin, openMyMusicPlaylists } from '../../popup/melonExtraction'
+import { useSnackbar } from '../../components/ui'
 import { MainScreen } from '../../popup/screens/MainScreen'
 import { GuideScreen } from '../../popup/screens/GuideScreen'
 import { LoadingScreen } from '../../popup/screens/LoadingScreen'
@@ -66,8 +71,8 @@ interface SpotifyPreviewPanelProps {
   onSelectTrack: (playlistId: string, songId: string, trackId: string) => void
 }
 
-function smallestAlbumImage(track: SpotifyTrack): string | null {
-  const images = track.album.images
+function smallestAlbumImage(track: TrackCandidate): string | null {
+  const images = track.album?.images
   if (!images?.length) return null
   return [...images].sort((a, b) => a.width * a.height - b.width * b.height)[0].url
 }
@@ -182,7 +187,9 @@ function SpotifyPreviewPanel({
                                 )}
                                 <span>
                                   {track.name} — {track.artists.map((a) => a.name).join(', ')}
-                                  <span className="text-gray-400"> · {track.album.name}</span>
+                                  {track.album && (
+                                    <span className="text-gray-400"> · {track.album.name}</span>
+                                  )}
                                 </span>
                               </label>
                             )
@@ -217,8 +224,16 @@ function SpotifyPreviewPanel({
 export function App() {
   // Migration(플레이리스트 이전 작업)의 화면 흐름·선택·매칭·내보내기 상태는 리듀서가 관리한다.
   const [migration, dispatch] = useReducer(migrationReducer, initialMigrationState)
-  const { screen, result, selectedPlaylists, selectedSongs, preview, selected, exportStatuses } =
-    migration
+  const {
+    screen,
+    platform,
+    result,
+    selectedPlaylists,
+    selectedSongs,
+    preview,
+    selected,
+    exportStatuses,
+  } = migration
   const loading = migration.extracting
   const uploading = migration.matching
   const exportingAll = migration.exporting
@@ -235,6 +250,19 @@ export function App() {
   const [spotifyLoggedIn, setSpotifyLoggedIn] = useState(false)
   const [spotifyLoading, setSpotifyLoading] = useState(false)
   const [spotifyError, setSpotifyError] = useState<string | null>(null)
+
+  // YouTube
+  const [youtubeLoggedIn, setYoutubeLoggedIn] = useState(false)
+  const [youtubeLoading, setYoutubeLoading] = useState(false)
+
+  const { showSnackbar } = useSnackbar()
+
+  // 연타로 인한 중복 실행 방지 가드 — state는 리렌더 전 클릭을 못 막으므로 ref를 쓴다.
+  const extractInFlight = useRef(false)
+  const matchInFlight = useRef(false)
+  const exportInFlight = useRef(false)
+  const spotifyLoginInFlight = useRef(false)
+  const youtubeLoginInFlight = useRef(false)
 
   // 팝업 재오픈 시 chrome.storage.session에서 진행 상태 복원 (#10).
   // 복원이 끝나기 전에는 화면을 그리지 않아 main 화면이 잠깐 보이는 깜빡임을 막는다.
@@ -253,13 +281,14 @@ export function App() {
     if (!restored) return
     void saveSession({
       screen,
+      platform,
       result,
       selectedPlaylists: [...selectedPlaylists],
       selectedSongs: [...selectedSongs],
       preview,
       selected,
     })
-  }, [restored, screen, result, selectedPlaylists, selectedSongs, preview, selected])
+  }, [restored, screen, platform, result, selectedPlaylists, selectedSongs, preview, selected])
 
   async function getActiveMelonTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -317,6 +346,11 @@ export function App() {
       })
       // 백그라운드 미응답 시 비로그인으로 간주 (best-effort 조회)
       .catch(() => {})
+    void getYoutubeStatus()
+      .then((res) => {
+        if (res.loggedIn) setYoutubeLoggedIn(true)
+      })
+      .catch(() => {})
   }, [])
 
   // 로딩 완료 시 선택 화면으로 자동 전환 (전환 조건 판정은 리듀서가 한다)
@@ -336,64 +370,72 @@ export function App() {
   }, [screen, preview, uploading])
 
   async function handleExtract() {
-    dispatch({ type: 'EXTRACT_STARTED' })
+    if (extractInFlight.current) return
+    extractInFlight.current = true
+    try {
+      dispatch({ type: 'EXTRACT_STARTED' })
 
-    // 로그인(쿠키)이 없으면 데이터를 가져올 수 없으므로 멜론 로그인 페이지로 보낸다.
-    if (!memberKey) {
-      dispatch({ type: 'EXTRACT_ABORTED' })
-      setSession({ status: 'LOGGED_OUT' })
-      await openMelonLogin(true)
-      return
-    }
-
-    const outcome = await extractFromMelon(memberKey)
-    if (outcome.ok) {
-      dispatch({ type: 'EXTRACT_SUCCEEDED', result: outcome.result })
-      setSession({ status: 'LOGGED_IN', playlistCount: outcome.result.playlists.length })
-      return
-    }
-
-    // 선언된 추출 에러 코드 → 사용자 안내 문구·세션 상태 매핑
-    switch (outcome.code) {
-      case 'NOT_LOGGED_IN':
-        dispatch({ type: 'EXTRACT_FAILED', error: '멜론에 로그인 후 다시 시도해주세요.' })
+      // 로그인(쿠키)이 없으면 데이터를 가져올 수 없으므로 멜론 로그인 페이지로 보낸다.
+      if (!memberKey) {
+        dispatch({ type: 'EXTRACT_ABORTED' })
         setSession({ status: 'LOGGED_OUT' })
-        break
-      case 'PLAYLIST_NOT_FOUND':
-        dispatch({
-          type: 'EXTRACT_FAILED',
-          error: '플레이리스트를 찾지 못했습니다. 멜론에 로그인한 계정인지 확인해주세요.',
-        })
-        setSession({ status: 'PLAYLIST_IDS_NOT_FOUND', playlistCount: 0 })
-        break
-      case 'TAB_OPEN_FAILED':
-        dispatch({ type: 'EXTRACT_FAILED', error: '멜론 탭을 열 수 없어요. 다시 시도해주세요.' })
-        break
-      case 'PAGE_LOAD_FAILED':
-        dispatch({
-          type: 'EXTRACT_FAILED',
-          error: '멜론 페이지를 불러오지 못했어요. 잠시 후 다시 시도해주세요.',
-        })
-        break
-      case 'CONTENT_ERROR':
-        dispatch({ type: 'EXTRACT_FAILED', error: `추출 실패: ${outcome.message}` })
-        break
-      case 'UNKNOWN':
-        dispatch({ type: 'EXTRACT_FAILED', error: outcome.message ?? '알 수 없는 오류' })
-        break
+        await openMelonLogin(true)
+        return
+      }
+
+      const outcome = await extractFromMelon(memberKey)
+      if (outcome.ok) {
+        dispatch({ type: 'EXTRACT_SUCCEEDED', result: outcome.result })
+        setSession({ status: 'LOGGED_IN', playlistCount: outcome.result.playlists.length })
+        return
+      }
+
+      // 선언된 추출 에러 코드 → 사용자 안내 문구·세션 상태 매핑
+      let errorMessage: string
+      switch (outcome.code) {
+        case 'NOT_LOGGED_IN':
+          errorMessage = '멜론에 로그인 후 다시 시도해주세요.'
+          setSession({ status: 'LOGGED_OUT' })
+          break
+        case 'PLAYLIST_NOT_FOUND':
+          errorMessage = '플레이리스트를 찾지 못했습니다. 멜론에 로그인한 계정인지 확인해주세요.'
+          setSession({ status: 'PLAYLIST_IDS_NOT_FOUND', playlistCount: 0 })
+          break
+        case 'TAB_OPEN_FAILED':
+          errorMessage = '멜론 탭을 열 수 없어요. 다시 시도해주세요.'
+          break
+        case 'PAGE_LOAD_FAILED':
+          errorMessage = '멜론 페이지를 불러오지 못했어요. 잠시 후 다시 시도해주세요.'
+          break
+        case 'CONTENT_ERROR':
+          errorMessage = `추출 실패: ${outcome.message}`
+          break
+        case 'UNKNOWN':
+          errorMessage = outcome.message ?? '알 수 없는 오류'
+          break
+      }
+      dispatch({ type: 'EXTRACT_FAILED', error: errorMessage })
+      showSnackbar(errorMessage)
+    } finally {
+      extractInFlight.current = false
     }
   }
 
-  async function handleUpload() {
+  // PLATFORM_CONFIRMED dispatch 직후에는 state.platform 반영 전이므로 인자로 우선 사용한다.
+  async function handleUpload(platformOverride?: TargetPlatform) {
     if (!result || chosenPlaylists.length === 0) return
+    if (matchInFlight.current) return
+    matchInFlight.current = true
     dispatch({ type: 'MATCH_STARTED' })
     try {
+      const previewTracks =
+        (platformOverride ?? platform) === 'ytmusic' ? previewYoutubeTracks : previewMelonTracks
       // 선택한 플레이리스트의 선택한 곡만 preview를 클라이언트에서 병렬 요청하고 결과를 병합한다.
       // 한 플레이리스트가 실패해도 나머지는 표시(부분 성공).
       const chosen = chosenPlaylists
       const settled = await Promise.allSettled(
         chosen.map((pl) =>
-          previewMelonTracks(
+          previewTracks(
             mapExtractResultToMelonTracks({
               playlists: [pl],
               extractedAt: result.extractedAt,
@@ -414,11 +456,16 @@ export function App() {
           type: 'MATCH_FAILED',
           error: reason instanceof Error ? reason.message : String(reason ?? '매칭 결과가 없습니다.'),
         })
+        showSnackbar('곡 매칭에 실패했어요. 잠시 후 다시 시도해주세요.')
       } else {
         dispatch({ type: 'MATCH_SUCCEEDED', preview: merged, failedCount })
+        if (failedCount > 0) showSnackbar(`플레이리스트 ${failedCount}개는 매칭에 실패했어요.`)
       }
     } catch (e) {
       dispatch({ type: 'MATCH_FAILED', error: e instanceof Error ? e.message : String(e) })
+      showSnackbar('곡 매칭에 실패했어요. 잠시 후 다시 시도해주세요.')
+    } finally {
+      matchInFlight.current = false
     }
   }
 
@@ -450,6 +497,8 @@ export function App() {
 
   async function handleExport(selectionOverride?: Record<string, string>) {
     if (!preview || previewGroups.length === 0) return
+    if (exportInFlight.current) return
+    exportInFlight.current = true
 
     // review 화면에서 막 확정한 선택은 dispatch 직후라 state 반영 전이므로 인자로 우선 사용한다.
     const sel = selectionOverride ?? selected
@@ -457,15 +506,25 @@ export function App() {
     const jobs = buildPlaylistExportJobs(previewGroups, sel)
     // 잡이 있는 플레이리스트는 exporting, 없는 건 skipped 로 초기화된다.
     dispatch({ type: 'EXPORT_STARTED', jobs })
-    if (jobs.length === 0) return
+    if (jobs.length === 0) {
+      exportInFlight.current = false
+      return
+    }
 
     try {
       // 수집한 잡을 병렬 전송한다. 각 잡은 완료 즉시 해당 플레이리스트 상태만 갱신하며,
       // 한 플레이리스트의 실패가 다른 플레이리스트의 성공/실패 표시를 가리지 않는다.
-      await Promise.all(
+      const results = await Promise.all(
         jobs.map(async (job) => {
           try {
-            const res = await requestSpotifyExport(job.payload)
+            // 잡 payload는 플랫폼 중립(track_ids = 대상 플랫폼 트랙/비디오 id) — 전송 시점에 계약 필드명으로 변환한다.
+            const res =
+              platform === 'ytmusic'
+                ? await requestYoutubeExport({
+                    playlist_name: job.payload.playlist_name,
+                    video_ids: job.payload.track_ids,
+                  })
+                : await requestSpotifyExport(job.payload)
 
             if (res.ok) {
               dispatch({
@@ -473,24 +532,33 @@ export function App() {
                 playlistSeq: job.playlistSeq,
                 exportedCount: job.payload.track_ids.length,
               })
-            } else {
-              dispatch({ type: 'EXPORT_JOB_FAILED', playlistSeq: job.playlistSeq, error: res.error })
+              return true
             }
+            dispatch({ type: 'EXPORT_JOB_FAILED', playlistSeq: job.playlistSeq, error: res.error })
+            return false
           } catch (e) {
             dispatch({
               type: 'EXPORT_JOB_FAILED',
               playlistSeq: job.playlistSeq,
               error: e instanceof Error ? e.message : String(e),
             })
+            return false
           }
         }),
       )
+      const failedJobCount = results.filter((ok) => !ok).length
+      if (failedJobCount > 0) {
+        showSnackbar(`플레이리스트 ${failedJobCount}개 내보내기에 실패했어요.`)
+      }
     } finally {
+      exportInFlight.current = false
       dispatch({ type: 'EXPORT_FINISHED' })
     }
   }
 
   const handleSpotifyLogin = () => {
+    if (spotifyLoginInFlight.current) return
+    spotifyLoginInFlight.current = true
     setSpotifyLoading(true)
     setSpotifyError(null)
     spotifyLogin()
@@ -502,7 +570,72 @@ export function App() {
         }
       })
       .catch((e: unknown) => setSpotifyError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setSpotifyLoading(false))
+      .finally(() => {
+        spotifyLoginInFlight.current = false
+        setSpotifyLoading(false)
+      })
+  }
+
+  // PlatformScreen에서 플랫폼 확정 시: 해당 플랫폼 로그인 상태를 확인하고 매칭으로 진행한다.
+  // OAuth 진행 중 연타는 ref 가드 + 버튼 loading으로 이중 차단한다.
+  function handlePlatformNext(nextPlatform: TargetPlatform) {
+    if (nextPlatform === 'spotify') {
+      if (spotifyLoggedIn) {
+        dispatch({ type: 'PLATFORM_CONFIRMED', platform: nextPlatform })
+        void handleUpload(nextPlatform)
+        return
+      }
+      if (spotifyLoginInFlight.current) return
+      spotifyLoginInFlight.current = true
+      setSpotifyLoading(true)
+      spotifyLogin()
+        .then((res) => {
+          if (res.success) {
+            setSpotifyLoggedIn(true)
+            dispatch({ type: 'PLATFORM_CONFIRMED', platform: nextPlatform })
+            void handleUpload(nextPlatform)
+          } else {
+            setSpotifyError(res.error ?? 'Login failed')
+            showSnackbar('Spotify 로그인에 실패했어요. 다시 시도해주세요.')
+          }
+        })
+        .catch((e: unknown) => {
+          setSpotifyError(e instanceof Error ? e.message : String(e))
+          showSnackbar('Spotify 로그인에 실패했어요. 다시 시도해주세요.')
+        })
+        .finally(() => {
+          spotifyLoginInFlight.current = false
+          setSpotifyLoading(false)
+        })
+      return
+    }
+
+    // ytmusic — Google 계정 선택창이 뜨는 OAuth (launchWebAuthFlow)
+    if (youtubeLoggedIn) {
+      dispatch({ type: 'PLATFORM_CONFIRMED', platform: nextPlatform })
+      void handleUpload(nextPlatform)
+      return
+    }
+    if (youtubeLoginInFlight.current) return
+    youtubeLoginInFlight.current = true
+    setYoutubeLoading(true)
+    youtubeLogin()
+      .then((res) => {
+        if (res.success) {
+          setYoutubeLoggedIn(true)
+          dispatch({ type: 'PLATFORM_CONFIRMED', platform: nextPlatform })
+          void handleUpload(nextPlatform)
+        } else {
+          showSnackbar('Youtube Music 로그인에 실패했어요. 다시 시도해주세요.')
+        }
+      })
+      .catch(() => {
+        showSnackbar('Youtube Music 로그인에 실패했어요. 다시 시도해주세요.')
+      })
+      .finally(() => {
+        youtubeLoginInFlight.current = false
+        setYoutubeLoading(false)
+      })
   }
 
   const handleSpotifyLogout = () => {
@@ -618,32 +751,8 @@ export function App() {
     return (
       <PlatformScreen
         onBack={() => dispatch({ type: 'BACK' })}
-        onNext={(platform) => {
-          if (platform === 'spotify') {
-            // Spotify 로그인 확인 후 매칭 시작
-            if (spotifyLoggedIn) {
-              dispatch({ type: 'PLATFORM_CONFIRMED' })
-              void handleUpload()
-            } else {
-              // OAuth 로그인 트리거 → 성공 시 매칭 진행
-              setSpotifyLoading(true)
-              spotifyLogin()
-                .then((res) => {
-                  if (res.success) {
-                    setSpotifyLoggedIn(true)
-                    dispatch({ type: 'PLATFORM_CONFIRMED' })
-                    void handleUpload()
-                  } else {
-                    setSpotifyError(res.error ?? 'Login failed')
-                  }
-                })
-                .catch((e: unknown) =>
-                  setSpotifyError(e instanceof Error ? e.message : String(e)),
-                )
-                .finally(() => setSpotifyLoading(false))
-            }
-          }
-        }}
+        onNext={handlePlatformNext}
+        loading={spotifyLoading || youtubeLoading}
       />
     )
   }
@@ -657,6 +766,7 @@ export function App() {
     return (
       <MatchingScreen
         onBack={() => dispatch({ type: 'BACK' })}
+        platform={platform}
         playlistCount={selectedPlaylistList.length}
         totalSongs={totalSongs}
         matchedCount={matchedCount}
@@ -693,6 +803,7 @@ export function App() {
     return (
       <CompleteScreen
         onBack={() => dispatch({ type: 'BACK' })}
+        platform={platform}
         playlistCount={chosenPlaylists.length}
         songCount={exportedCount}
         totalSelected={totalSongs}
@@ -804,7 +915,7 @@ export function App() {
             </button>
           </div>
           <button
-            onClick={handleUpload}
+            onClick={() => void handleUpload()}
             disabled={uploading || effectiveSongCount === 0}
             className={btn}
           >

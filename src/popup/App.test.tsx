@@ -84,3 +84,15 @@ describe('다시 가져오기', () => {
   expect(element.textContent).toContain('1곡 선택됨')
  })
 })
+
+describe('연타 방지', () => {
+ it('로그인 버튼을 연달아 눌러도 Google 연결은 한 번만 요청한다', async () => {
+  const sendMessage = vi.fn(() => new Promise(() => {}))
+  vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => ({})) } } })
+  vi.mocked(api).mockRejectedValue(new Error('UNAUTHORIZED'))
+  await act(async () => { root.render(<App />) })
+  const start = button('Google로 시작하기')
+  await act(async () => { start.click(); start.click() })
+  expect(sendMessage).toHaveBeenCalledTimes(1)
+ })
+})
