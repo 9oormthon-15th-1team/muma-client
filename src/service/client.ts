@@ -1,0 +1,50 @@
+export interface Source { playlistId: string; playlistTitle: string; position: number; melonSongId: string; title: string; artists: string; album: string; key?: string }
+export interface Candidate { videoId: string; title: string; artists: { name: string }[] }
+export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string }
+export interface Job { id: string; kind: string; status: string; createdAt: string; data: { items: Item[]; targets: { sourceId: string; title: string; remoteId?: string }[]; error?: string } }
+const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+export const itemKey = (s: Source) => `${s.playlistId}:${s.position}:${s.melonSongId}`
+export class ApiError extends Error { constructor(public status: number, code: string) { super(code) } }
+export async function api<T>(path: string, method = 'GET', body?: unknown, requestKey?: string): Promise<T> {
+  const saved = await chrome.storage.local.get('muma_session_v2')
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 15000)
+  try {
+    const response = await fetch(`${base}/api/v1${path}`, {
+      method, signal: controller.signal,
+      headers: { Authorization: `Bearer ${saved.muma_session_v2 ?? ''}`, 'Content-Type': 'application/json', ...(requestKey ? { 'Idempotency-Key': requestKey } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    const value = await response.json()
+    if (!response.ok) throw new ApiError(response.status, value.code ?? '요청을 처리하지 못했습니다.')
+    return value as T
+  } finally { clearTimeout(timeout) }
+}
+export type AfterConnect = { type: 'transfer'; body: unknown } | { type: 'action'; jobId: string; action: string }
+// 인증 창이 열리면 팝업이 닫혀 이 함수 뒤의 코드는 실행되지 않을 수 있다. 연결 뒤에 할 일은 next로 넘겨 백그라운드가 처리하게 한다.
+export async function google(purpose: 'login' | 'youtube', next?: AfterConnect): Promise<Job | undefined> {
+  const response = await chrome.runtime.sendMessage({ type: 'MUMA_GOOGLE_AUTH', purpose, next })
+  if (!response?.ok) throw new Error(response?.error ?? 'Google 연결에 실패했습니다.')
+  return response.job
+}
+// Store the complete request before sending so an uncertain response can be retried unchanged.
+export async function createJob(path: string, body: unknown): Promise<Job> {
+  const encoded = JSON.stringify(body)
+  const { muma_pending_v2: pending } = await chrome.storage.local.get('muma_pending_v2')
+  const request = pending?.path === path && pending?.encoded === encoded ? pending : { path, encoded, key: crypto.randomUUID() }
+  if (pending && (pending.path !== path || pending.encoded !== encoded)) throw new Error('이전 요청의 접수 여부를 먼저 확인해 주세요.')
+  await chrome.storage.local.set({ muma_pending_v2: request })
+  let job: Job
+  try { job = await api<Job>(path, 'POST', body, request.key) } catch (error) {
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) await chrome.storage.local.remove('muma_pending_v2')
+    throw error
+  }
+  await chrome.storage.local.set({ muma_active_v2: { id: job.id, kind: job.kind } })
+  await chrome.storage.local.remove('muma_pending_v2')
+  return job
+}
+export async function recoverPending(): Promise<Job | undefined> {
+  const { muma_pending_v2: pending } = await chrome.storage.local.get('muma_pending_v2')
+  if (!pending) return undefined
+  return createJob(pending.path, JSON.parse(pending.encoded))
+}

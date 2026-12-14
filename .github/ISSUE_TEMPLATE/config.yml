@@ -1,1 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
+contact_links:
+  - name: PRD - muma MVP
+    url: https://app.notion.com/p/393630957afa81729777c615620978bf
+    about: 제품 범위, 목표, 비목표는 PRD를 기준으로 확인합니다.
+  - name: muma 기능 요구사항 DB
+    url: https://app.notion.com/p/d9fa6c41c36e4628837cb2ec4b5d594a
+    about: FR 요구사항 ID와 구현 상태를 확인합니다.
+  - name: 구현 체크리스트 - muma MVP
+    url: https://app.notion.com/p/393630957afa81858f73d294998ca2e3
+    about: 현재 구현 상태와 남은 P0/P1 작업을 확인합니다.

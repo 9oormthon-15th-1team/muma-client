@@ -13,7 +13,7 @@ interface CompleteScreenProps {
   resultUrl?: string
 }
 
-function VinylTurntable() {
+export function VinylTurntable() {
   return (
     <div className="relative inline-grid place-items-start">
       <div className="col-start-1 row-start-1 mt-[10px] inline-grid place-items-start">

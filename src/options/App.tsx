@@ -1,40 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { api } from '../service/client'
 
-// 옵션 페이지. 사용자 설정을 chrome.storage.sync에 저장하는 예제입니다.
 export function App() {
-  const [username, setUsername] = useState('')
-  const [saved, setSaved] = useState(false)
-
-  useEffect(() => {
-    chrome.storage.sync.get('username').then((res) => {
-      if (typeof res.username === 'string') setUsername(res.username)
-    })
-  }, [])
-
-  const save = async () => {
-    await chrome.storage.sync.set({ username })
-    setSaved(true)
-    setTimeout(() => setSaved(false), 1500)
-  }
-
-  return (
-    <main className="mx-auto my-10 flex max-w-[420px] flex-col gap-4 px-5">
-      <h1 className="text-xl font-bold">muma 설정</h1>
-      <label className="flex flex-col gap-1.5 text-sm">
-        <span>사용자 이름</span>
-        <input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          placeholder="이름을 입력하세요"
-          className="rounded-lg border border-gray-300 px-2.5 py-2 text-sm"
-        />
-      </label>
-      <button
-        onClick={save}
-        className="cursor-pointer rounded-lg bg-indigo-500 p-2.5 text-sm font-semibold text-white"
-      >
-        {saved ? '저장됨 ✓' : '저장'}
-      </button>
-    </main>
-  )
+  const [message, setMessage] = useState('')
+  return <main className="muma-service" style={{ maxWidth: 560, margin: '40px auto', padding: 24, background: '#f7f8fa', color: '#17212b', lineHeight: 1.8 }}>
+    <h1 style={{ fontSize: 24, fontWeight: 700 }}>muma 설정</h1>
+    <p>멜론 플레이리스트를 YouTube Music의 비공개 목록으로 이전합니다.</p>
+    <p>멜론 로그인 정보는 브라우저에서만 사용합니다. 이전 내역은 30일 보관하며, 서버 재시작이나 인증 만료 후에는 Google 재연결이 필요합니다.</p>
+    <button onClick={() => { void api('/auth/google/disconnect', 'POST').then(() => setMessage('YouTube 연결을 해제했습니다.')).catch(() => setMessage('먼저 확장에서 로그인해 주세요.')) }}>YouTube 연결 해제</button>
+    <p role="status">{message}</p>
+    <p>최근 내역 조회와 계정 삭제는 툴바의 muma 아이콘에서 이용할 수 있습니다. 계정을 삭제해도 Google에 생성된 플레이리스트는 유지됩니다.</p>
+  </main>
 }

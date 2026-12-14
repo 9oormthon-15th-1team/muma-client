@@ -1,10 +1,47 @@
 name: Bug
 description: 예상과 다르게 동작하는 문제를 등록합니다.
-title: "[Bug] "
+title: "[버그] "
 labels:
   - bug
 type: Bug
 body:
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 심각도
+      options:
+        - S0 - 핵심 흐름 차단
+        - S1 - 주요 문제
+        - S2 - 경미한 문제
+        - S3 - 시각/문구 문제
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      options:
+        - 소스
+        - 매칭
+        - Spotify
+        - YouTube Music
+        - UX
+        - 결과 리포트
+        - 빌드
+        - QA
+        - 문서
+    validations:
+      required: true
+
+  - type: input
+    id: requirement
+    attributes:
+      label: 연결 요구사항
+      placeholder: "예: FR-013, NFR-006"
+    validations:
+      required: false
+
   - type: textarea
     id: summary
     attributes:
@@ -13,6 +50,19 @@ body:
       placeholder: 예) Spotify 플레이리스트 불러오기 실패 시 안내 문구가 표시되지 않습니다.
     validations:
       required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 실행 환경
+      description: 실행 환경을 적어 주세요.
+      placeholder: |
+        - OS:
+        - Chrome version:
+        - Extension build:
+        - API base URL:
+    validations:
+      required: false
 
   - type: textarea
     id: steps
@@ -45,7 +95,18 @@ body:
   - type: textarea
     id: notes
     attributes:
-      label: 참고 자료
-      description: 스크린샷, 로그, 관련 링크가 있으면 첨부해 주세요.
+      label: 로그 / 스크린샷 / 참고 사항
+      description: 스크린샷, 콘솔 로그, 네트워크 응답, 관련 링크가 있으면 첨부해 주세요.
+    validations:
+      required: false
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: 수정 검증
+      description: 수정 후 어떤 방식으로 회귀 여부를 확인할지 적어 주세요.
+      placeholder: |
+        - [ ] 재현 절차가 더 이상 실패하지 않는다.
+        - [ ] 관련 테스트가 추가되거나 업데이트된다.
     validations:
       required: false

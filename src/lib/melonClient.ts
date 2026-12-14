@@ -4,10 +4,10 @@ import type { ExtractResult, MelonSessionResult, MelonSessionStatus, Playlist } 
 const PLAYLIST_LIST_PATH = '/mymusic/playlist/mymusicplaylist_list.htm'
 
 const EXCEPTION_MARK = 'mymusiccommon_exception'
-const PREVIEW_LENGTH = 160
-// 멜론 로그인 페이지(accounts.melon.com)에만 나타나는 신호. 로그인된 목록/홈 페이지엔
-// 등장하지 않으므로(오탐 없음) 세션 URL이 로그인 페이지로 이동했는지 판별에 사용.
-const LOGIN_MARKERS = ['login_form', 'member-login', '카카오계정 로그인', 'accounts.melon.com']
+// 멜론 로그인 페이지(accounts.melon.com)에만 나타나는 신호.
+// 도메인 문자열은 모든 멜론 페이지의 공통 스크립트 주소에도 들어 있으므로 본문이 아닌 최종 URL로만 판별한다.
+const LOGIN_HOST = 'accounts.melon.com'
+const LOGIN_MARKERS = ['login_form', 'member-login', '카카오계정 로그인']
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -77,48 +77,31 @@ function getPlaylistListUrlCandidates(memberKeyArg?: string): string[] {
 }
 
 async function fetchText(url: string, referrer?: string): Promise<string> {
-  console.info('[muma] fetch:start', { url, referrer })
+
   const res = await fetch(url, {
     credentials: 'include',
     cache: 'no-store', // 로그아웃/재로그인이 즉시 반영되도록 캐시 사용 금지
     ...(referrer ? { referrer } : {}),
   })
-  console.info('[muma] fetch:response', {
-    url,
-    finalUrl: res.url,
-    status: res.status,
-    ok: res.ok,
-  })
-  if (!res.ok) throw new Error(`요청 실패: ${url} (HTTP ${res.status}, finalUrl=${res.url})`)
+
+  if (!res.ok) throw new Error(`멜론 요청 실패 (HTTP ${res.status})`)
   // 비로그인 시 예외 페이지로 리다이렉트되는지 최종 URL로 감지
   if (res.url.includes(EXCEPTION_MARK)) {
     throw new Error('NOT_LOGGED_IN')
   }
   const html = await res.text()
-  console.info('[muma] fetch:html', {
-    url,
-    finalUrl: res.url,
-    length: html.length,
-    preview: html.replace(/\s+/g, ' ').slice(0, PREVIEW_LENGTH),
-  })
-  if (html.includes(EXCEPTION_MARK)) {
+
+  if (classifyMelonSessionHtml(res.url, html) === 'LOGGED_OUT') {
     throw new Error('NOT_LOGGED_IN')
   }
   return html
 }
 
 async function fetchTextRaw(url: string): Promise<{ finalUrl: string; html: string; ok: boolean; status: number }> {
-  console.info('[muma] fetch:raw:start', { url })
+
   const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
   const html = await res.text()
-  console.info('[muma] fetch:raw:response', {
-    url,
-    finalUrl: res.url,
-    status: res.status,
-    ok: res.ok,
-    length: html.length,
-    preview: html.replace(/\s+/g, ' ').slice(0, PREVIEW_LENGTH),
-  })
+
   return { finalUrl: res.url, html, ok: res.ok, status: res.status }
 }
 
@@ -127,6 +110,7 @@ export function classifyMelonSessionHtml(finalUrl: string, html: string): MelonS
   // 참고: 멜론은 비로그인 사용자에게도 returnType=NOTEXIST + "탈퇴한 회원입니다." 문구를
   // 내려주므로, 그 문구로는 실제 탈퇴 여부를 구분할 수 없다 → 모두 LOGGED_OUT로 처리.
   if (finalUrl.includes(EXCEPTION_MARK) || html.includes(EXCEPTION_MARK)) return 'LOGGED_OUT'
+  if (finalUrl.includes(LOGIN_HOST)) return 'LOGGED_OUT'
   if (LOGIN_MARKERS.some((marker) => finalUrl.includes(marker) || html.includes(marker))) {
     return 'LOGGED_OUT'
   }
@@ -135,10 +119,7 @@ export function classifyMelonSessionHtml(finalUrl: string, html: string): MelonS
 
 export async function fetchPlaylistListHtml(memberKey?: string): Promise<string> {
   const candidates = getPlaylistListUrlCandidates(memberKey)
-  console.info('[muma] playlist:list:candidates', {
-    href: location.href,
-    candidates,
-  })
+
 
   let lastError: unknown
   for (const url of candidates) {
@@ -146,7 +127,7 @@ export async function fetchPlaylistListHtml(memberKey?: string): Promise<string>
       return await fetchText(url)
     } catch (err) {
       lastError = err
-      console.warn('[muma] playlist:list:candidate failed', { url, err })
+
     }
   }
 
@@ -158,7 +139,7 @@ export async function checkMelonSession(memberKey?: string): Promise<MelonSessio
   // 콘텐츠 스크립트 document.cookie에서 직접 확보) memberKey가 없으면 로그아웃.
   // memberKey 없는 bare URL은 로그인 상태에서도 NOTEXIST 예외로 빠지므로 사용하지 않는다.
   const key = memberKey ?? getMemberKeyFromCookie()
-  console.info('[muma] session:check', { href: location.href, memberKey: key })
+
   if (!key) {
     return { status: 'LOGGED_OUT' }
   }
@@ -173,14 +154,14 @@ export async function checkMelonSession(memberKey?: string): Promise<MelonSessio
       return { status: 'PLAYLIST_IDS_NOT_FOUND', playlistCount: 0 }
     }
     if (classifyMelonSessionHtml(finalUrl, html) === 'LOGGED_OUT') {
-      return { status: 'PLAYLIST_IDS_NOT_FOUND', playlistCount: 0 }
+      return { status: 'LOGGED_OUT' }
     }
     const refs = parsePlaylistSeqs(html)
     return refs.length > 0
       ? { status: 'LOGGED_IN', playlistCount: refs.length }
       : { status: 'PLAYLIST_IDS_NOT_FOUND', playlistCount: 0 }
   } catch (err) {
-    console.warn('[muma] session:check failed', err)
+
     // 네트워크 오류 등 — 로그인 자체는 쿠키로 확인됨
     return { status: 'PLAYLIST_IDS_NOT_FOUND', playlistCount: 0 }
   }
@@ -203,47 +184,44 @@ export async function fetchPagedSongListHtml(seq: string, startIndex: number): P
 export async function fetchPlaylistSongs(seq: string) {
   const firstHtml = await fetchSongListHtml(seq)
   const songs = parseSongList(firstHtml)
-  console.info('[muma] playlist:songs:page parsed', {
-    seq,
-    startIndex: 1,
-    songCount: songs.length,
-  })
+  if (songs.length === 0 && !firstHtml.includes('곡이 없습니다') && !firstHtml.includes('<tbody') && !firstHtml.includes('list_song')) throw new Error('SONG_PAGE_UNRECOGNIZED')
+  const declared = firstHtml.match(/수록곡[\s\S]{0,150}?class=["']cnt["'][^>]*>\s*\(([\d,]+)\)/)?.[1]
+  const expected = declared ? Number(declared.replace(/,/g, '')) : undefined
 
+
+  const seen = new Set([songs.map(s => `${s.trackNo}:${s.songId}`).join('|')])
   for (let startIndex = 51; ; startIndex += 50) {
+    if (startIndex > 10001) throw new Error('PLAYLIST_TOO_LARGE')
     const html = await fetchPagedSongListHtml(seq, startIndex)
     const pageSongs = parseSongList(html)
-    console.info('[muma] playlist:songs:page parsed', {
-      seq,
-      startIndex,
-      songCount: pageSongs.length,
-    })
 
-    if (pageSongs.length === 0) break
+
+    if (pageSongs.length === 0) {
+      if (!html.includes('<tbody') && !html.includes('list_song') && !html.includes('곡이 없습니다')) throw new Error('SONG_PAGE_UNRECOGNIZED')
+      break
+    }
+    const signature = pageSongs.map(s => `${s.trackNo}:${s.songId}`).join('|')
+    if (seen.has(signature)) throw new Error('REPEATED_SONG_PAGE')
+    seen.add(signature)
     songs.push(...pageSongs)
     await sleep(200)
   }
 
-  return songs
+  if (expected !== undefined && songs.length !== expected) throw new Error('SONG_COUNT_MISMATCH')
+  return songs.map((song, index) => ({ ...song, trackNo: index + 1 }))
 }
 
 export async function extractAll(memberKey?: string): Promise<ExtractResult> {
   const refs = parsePlaylistSeqs(await fetchPlaylistListHtml(memberKey))
 
-  console.info('[muma] playlist:list:parsed', {
-    count: refs.length,
-    refs: refs.slice(0, 5),
-  })
+
   if (refs.length === 0) {
     throw new Error('PLAYLIST_IDS_NOT_FOUND')
   }
   const playlists: Playlist[] = []
   for (const ref of refs) {
     const songs = await fetchPlaylistSongs(ref.seq)
-    console.info('[muma] playlist:songs:parsed', {
-      seq: ref.seq,
-      title: ref.title,
-      songCount: songs.length,
-    })
+
     playlists.push({
       seq: ref.seq,
       title: ref.title,
