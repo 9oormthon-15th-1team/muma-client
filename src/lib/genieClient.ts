@@ -1,0 +1,97 @@
+import type { ExtractResult, Playlist, Song } from './types'
+
+// 지니 마이뮤직의 플레이리스트를 읽는다. 지니 도메인(콘텐츠 스크립트)에서 로그인 쿠키로 요청한다.
+// 목록: /myMusic/myMusicPlayList, 곡: /myMusic/myfolder?mxnm=목록ID, 둘 다 pg로 페이지를 넘긴다.
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// 지니는 짧은 시간에 요청이 몰리면 응답을 멈추므로 요청 사이에 쉰다.
+const REQUEST_GAP_MS = 400
+const MAX_PAGES = 200
+
+function clean(value: string | null | undefined): string {
+  return (value ?? '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+export interface GeniePlaylistRef {
+  seq: string
+  title: string
+  /** 목록 화면에 적힌 곡 수 */
+  songCount?: number
+}
+
+/** 로그인하지 않으면 마이뮤직 대신 홈 화면이 오므로 플레이리스트 영역이 없다. */
+export function isGenieLoggedIn(html: string): boolean {
+  return html.includes('wrap_md_playlist')
+}
+
+export function parseGeniePlaylists(html: string): GeniePlaylistRef[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const refs: GeniePlaylistRef[] = []
+  for (const item of Array.from(doc.querySelectorAll('ul.md_playlist > li'))) {
+    const link = item.querySelector<HTMLAnchorElement>('.item_info .title a[href*="mxnm="]')
+    const seq = link?.getAttribute('href')?.match(/mxnm=(\d+)/)?.[1]
+    if (!link || !seq) continue
+    const count = clean(item.querySelector('.status .num')?.textContent).match(/([\d,]+)곡/)?.[1]
+    refs.push({ seq, title: clean(link.textContent), songCount: count ? Number(count.replace(/,/g, '')) : undefined })
+  }
+  return refs
+}
+
+export function parseGenieSongs(html: string): Song[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const songs: Song[] = []
+  for (const row of Array.from(doc.querySelectorAll('tr.list[songid]'))) {
+    const songId = clean(row.getAttribute('songid'))
+    const title = clean(row.querySelector('a.title')?.textContent)
+    if (!/^\d+$/.test(songId) || !title) continue
+    const artistLink = row.querySelector('a.artist')
+    const albumLink = row.querySelector('a.albumtitle')
+    songs.push({
+      songId,
+      trackNo: songs.length + 1,
+      title,
+      artist: clean(artistLink?.textContent),
+      album: clean(albumLink?.textContent),
+      artistIds: artistLink?.getAttribute('onclick')?.match(/fnViewArtist\((\d+)\)/)?.[1],
+      albumId: albumLink?.getAttribute('onclick')?.match(/fnViewAlbumLayer\((\d+)\)/)?.[1],
+    })
+  }
+  return songs
+}
+
+async function fetchText(path: string): Promise<string> {
+  const response = await fetch(path, { credentials: 'include' })
+  if (!response.ok) throw new Error(`GENIE_HTTP_${response.status}`)
+  return response.text()
+}
+
+/** 첫 페이지부터 빈 페이지가 나올 때까지 읽는다. 같은 페이지가 반복되면 멈춘다. */
+async function readPages<T>(path: (page: number) => string, parse: (html: string) => T[], id: (item: T) => string, first?: string): Promise<T[]> {
+  const all: T[] = []
+  const seen = new Set<string>()
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const html = page === 1 && first !== undefined ? first : await fetchText(path(page))
+    const items = parse(html)
+    if (items.length === 0) return all
+    const signature = items.map(id).join('|')
+    if (seen.has(signature)) return all
+    seen.add(signature)
+    all.push(...items)
+    await sleep(REQUEST_GAP_MS)
+  }
+  throw new Error('PLAYLIST_TOO_LARGE')
+}
+
+export async function extractAllFromGenie(): Promise<ExtractResult> {
+  const first = await fetchText('/myMusic/myMusicPlayList')
+  if (!isGenieLoggedIn(first)) throw new Error('NOT_LOGGED_IN')
+  const refs = await readPages((page) => `/myMusic/myMusicPlayList?pg=${page}`, parseGeniePlaylists, (ref) => ref.seq, first)
+  if (refs.length === 0) throw new Error('PLAYLIST_LIST_EMPTY')
+  const playlists: Playlist[] = []
+  for (const ref of refs) {
+    const songs = await readPages((page) => `/myMusic/myfolder?mxnm=${ref.seq}&pg=${page}`, parseGenieSongs, (song) => song.songId)
+    if (ref.songCount !== undefined && songs.length !== ref.songCount) throw new Error('SONG_COUNT_MISMATCH')
+    playlists.push({ seq: ref.seq, title: ref.title, songCount: songs.length, songs: songs.map((song, index) => ({ ...song, trackNo: index + 1 })), platform: 'GENIE' })
+  }
+  return { playlists, extractedAt: new Date().toISOString() }
+}

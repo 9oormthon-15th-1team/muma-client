@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { extractFromMelon, openMelonLogin } from '../popup/melonExtraction'
-import { importFromMelon, isImporting } from './melonImport'
+import { importPlaylists, isImporting } from './playlistImport'
+import { extractFromGenie, openGenieLogin } from './genieExtraction'
 
 vi.mock('../popup/melonExtraction', () => ({ extractFromMelon: vi.fn(), openMelonLogin: vi.fn(async () => undefined) }))
+vi.mock('./genieExtraction', () => ({ extractFromGenie: vi.fn(), openGenieLogin: vi.fn(async () => undefined) }))
 
-describe('멜론 가져오기', () => {
+describe('플레이리스트 가져오기', () => {
   const song = { songId: '9', trackNo: 1, title: '새 곡', artist: '가수', album: '' }
   const result = { extractedAt: 'new', playlists: [{ seq: '1', title: '새 목록', songCount: 1, songs: [song] }] }
   let saved: Record<string, unknown>
@@ -27,11 +29,11 @@ describe('멜론 가져오기', () => {
   it('가져오는 동안 지난 작업을 이어 보기에서 내리고 진행 중임을 알린다', async () => {
     let finish!: (value: Awaited<ReturnType<typeof extractFromMelon>>) => void
     vi.mocked(extractFromMelon).mockReturnValue(new Promise((resolve) => { finish = resolve }))
-    const done = importFromMelon()
+    const done = importPlaylists('MELON')
     await vi.waitFor(() => expect(extractFromMelon).toHaveBeenCalledOnce())
     expect(saved.muma_active_v2).toBeUndefined()
     expect(isImporting()).toBe(true)
-    await importFromMelon()
+    await importPlaylists('MELON')
     expect(extractFromMelon).toHaveBeenCalledOnce()
     finish({ ok: true, result })
     await done
@@ -41,15 +43,40 @@ describe('멜론 가져오기', () => {
 
   it('가져오지 못하면 이유를 남기고 진행 상태를 끝낸다', async () => {
     vi.mocked(extractFromMelon).mockResolvedValue({ ok: false, code: 'NOT_LOGGED_IN' })
-    await importFromMelon()
+    await importPlaylists('MELON')
     expect(saved.muma_notice_v2).toBe('멜론 로그인이 만료되었습니다.')
     expect(isImporting()).toBe(false)
   })
 
   it('멜론에 로그인하지 않았으면 로그인 화면을 연다', async () => {
     cookie = null
-    await importFromMelon()
+    await importPlaylists('MELON')
     expect(openMelonLogin).toHaveBeenCalledOnce()
     expect(saved.muma_notice_v2).toBe('멜론 로그인 후 다시 가져오기를 눌러 주세요.')
+  })
+
+  describe('지니', () => {
+    const genie = { ...result, playlists: [{ ...result.playlists[0], seq: '56590944', platform: 'GENIE' as const }] }
+
+    it('지니 목록은 서비스를 붙인 키로 모두 선택해 둔다', async () => {
+      vi.mocked(extractFromGenie).mockResolvedValue(genie)
+      await importPlaylists('GENIE')
+      expect(extractFromMelon).not.toHaveBeenCalled()
+      expect(saved.muma_draft_v2).toEqual({ extracted: genie, selected: { 'GENIE:56590944:1:9': true } })
+    })
+
+    it('지니에 로그인하지 않았으면 지니를 열고 다시 시도하도록 알린다', async () => {
+      vi.mocked(extractFromGenie).mockRejectedValue(new Error('NOT_LOGGED_IN'))
+      await importPlaylists('GENIE')
+      expect(openGenieLogin).toHaveBeenCalledOnce()
+      expect(saved.muma_notice_v2).toBe('지니 로그인 후 다시 가져오기를 눌러 주세요.')
+      expect(isImporting()).toBe(false)
+    })
+
+    it('플레이리스트가 없으면 그렇다고 알린다', async () => {
+      vi.mocked(extractFromGenie).mockRejectedValue(new Error('PLAYLIST_LIST_EMPTY'))
+      await importPlaylists('GENIE')
+      expect(saved.muma_notice_v2).toBe('지니에 만든 플레이리스트가 없습니다.')
+    })
   })
 })

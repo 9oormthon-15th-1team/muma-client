@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, google, isRunning, itemKey, recoverPending, selectionsOf, type Job } from '../service/client'
 import { songKeys, songSelectionKey } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
-import type { ExtractResult } from '../lib/types'
+import type { ExtractResult, SourcePlatform } from '../lib/types'
 import { MainScreen } from './screens/MainScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { SelectScreen } from './screens/SelectScreen'
@@ -141,15 +141,15 @@ export function App() {
     void chrome.storage.local.set({ muma_draft_v2: { extracted, selected: next } })
   }
 
-  const extract = async () => {
+  const extract = async (platform: SourcePlatform) => {
     setExtracting(true)
     setJob(undefined)
-    await chrome.runtime.sendMessage({ type: 'MUMA_IMPORT_START' })
+    await chrome.runtime.sendMessage({ type: 'MUMA_IMPORT_START', platform })
   }
 
   const move = async () => {
     const tracks = extracted!.playlists
-      .flatMap((p) => p.songs.map((s, i) => ({ playlistId: p.seq, playlistTitle: p.title, position: i + 1, melonSongId: s.songId, title: s.title, artists: s.artist, album: s.album })))
+      .flatMap((p) => p.songs.map((s, i) => ({ playlistId: p.seq, playlistTitle: p.title, position: i + 1, songId: s.songId, platform: p.platform ?? 'MELON', title: s.title, artists: s.artist, album: s.album })))
       .filter((s) => selected[itemKey(s)])
     const next = await google('youtube', { type: 'move', body: { tracks } })
     setJob(next)
@@ -294,7 +294,7 @@ export function App() {
       <HomeScreen
         busy={busy}
         onResume={job || extracted ? () => setView('flow') : undefined}
-        onExtract={() => void run(extract)}
+        onExtract={(platform) => void run(() => extract(platform))}
         onHistory={() => void run(openHistory)}
         onAccount={() => setView('account')}
       />
