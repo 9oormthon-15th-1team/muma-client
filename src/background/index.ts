@@ -1,14 +1,18 @@
 import { api, createJob, type AfterConnect, type Job } from '../service/client'
 import { importFromMelon, isImporting } from './melonImport'
+import { finishMove } from './move'
 
 const base = import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '')
 const key = 'muma_session_v2'
 async function initialize() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-  await chrome.storage.local.remove(['spotify_access_token', 'spotify_refresh_token', 'spotify_expires_at', 'popup_session_v1'])
+  await chrome.storage.local.remove(['spotify_access_token', 'spotify_refresh_token', 'spotify_expires_at', 'popup_session_v1', 'muma_choices_v2'])
 }
 void initialize()
 chrome.runtime.onInstalled.addListener(() => { void initialize() })
+// 워커나 브라우저가 다시 켜지면 하던 이전을 이어서 한다.
+void finishMove()
+chrome.runtime.onStartup.addListener(() => { void finishMove() })
 
 async function connectGoogle(purpose: 'login' | 'youtube') {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
@@ -38,6 +42,13 @@ async function connectGoogle(purpose: 'login' | 'youtube') {
 const isConnected = () => api<{ youtubeConnected: boolean }>('/me').then((me) => me.youtubeConnected, () => false)
 
 async function continueAfterConnect(next: AfterConnect): Promise<Job> {
+  if (next.type === 'move') {
+    const job = await createJob('/matches', next.body)
+    await chrome.storage.local.set({ muma_move_v2: { matchId: job.id } })
+    await chrome.storage.local.remove('muma_draft_v2')
+    void finishMove()
+    return job
+  }
   if (next.type === 'transfer') return createJob('/transfers', next.body)
   return api<Job>(`/transfers/${next.jobId}/${next.action}`, 'POST')
 }

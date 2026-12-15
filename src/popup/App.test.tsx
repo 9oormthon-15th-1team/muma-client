@@ -29,29 +29,32 @@ it('renders actual additions rather than the number selected', async () => {
 const button = (text: string) => [...element.querySelectorAll('button')].find(b => b.textContent?.includes(text))!
 const click = (text: string) => act(async () => button(text).click())
 
-describe('후보 확인', () => {
+describe('검색이 끝난 작업', () => {
  const source = (position: number, title: string) => ({ playlistId: '1', playlistTitle: '목록', position, melonSongId: String(position), title, artists: '가수', album: '' })
- const candidate = (videoId: string, title: string) => ({ videoId, title, artists: [{ name: '가수' }] })
- const set = vi.fn(async () => undefined)
- beforeEach(async () => {
-  set.mockClear()
-  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { set, get: vi.fn(async () => ({ muma_active_v2: { id: 'job', kind: 'MATCH' } })) } } })
-  vi.mocked(api).mockImplementation(async path => path === '/me' ? { id: 'user' } as never : { id: 'job', kind: 'MATCH', status: 'COMPLETED', data: { targets: [], items: [
-   { source: source(1, '자동 곡'), state: 'AUTO_SELECTED', videoId: 'a', candidates: [candidate('a', '자동 곡')] },
-   { source: source(2, '확인 곡'), state: 'REVIEW_REQUIRED', candidates: [candidate('b', '첫 후보'), candidate('c', '둘째 후보')] },
-   { source: source(3, '없는 곡'), state: 'NOT_FOUND', candidates: [] },
-  ] } } as never)
+ const job = { id: 'job', kind: 'MATCH', status: 'COMPLETED', data: { targets: [], items: [
+  { source: source(1, '자동 곡'), state: 'AUTO_SELECTED', videoId: 'a', candidates: [] },
+  { source: source(2, '비슷한 곡'), state: 'REVIEW_REQUIRED', videoId: 'b', candidates: [] },
+  { source: source(3, '없는 곡'), state: 'NOT_FOUND', candidates: [] },
+ ] } }
+ const sendMessage = vi.fn(async (message: { type: string }) => message.type === 'MUMA_GOOGLE_AUTH' ? { ok: true, job } : { importing: false })
+ const open = async (saved: object) => {
+  sendMessage.mockClear()
+  vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => ({ muma_active_v2: { id: 'job', kind: 'MATCH' }, ...saved })) } } })
+  vi.mocked(api).mockImplementation(async path => (path === '/me' ? { id: 'user' } : job) as never)
   await act(async () => { root.render(<App />) })
- })
- it('남은 곡만 첫 후보로 채우고 후보가 없는 곡은 제외한다', async () => {
-  await click('둘째 후보')
-  await click('남은 1곡 첫 후보로 선택')
-  expect(set).toHaveBeenLastCalledWith({ muma_choices_v2: { jobId: 'job', values: { '1:1:1': 'a', '1:2:2': 'c', '1:3:3': '' }, reviewed: ['1:2:2'] } })
-  expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요')
-  expect(button('YouTube Music으로 옮기기').disabled).toBe(false)
- })
- it('모든 곡을 확인하기 전에는 이전 버튼을 보여 주지 않는다', () => {
+ }
+ it('이전을 이어서 접수하는 동안에는 버튼 없이 진행 화면을 보여 준다', async () => {
+  await open({ muma_move_v2: { matchId: 'job' } })
+  expect(element.textContent).toContain('YouTube Music에서 찾는 중이에요')
   expect(button('YouTube Music으로 옮기기')).toBeUndefined()
+ })
+ it('이전을 접수하지 못했으면 후보를 묻지 않고 다시 옮길 수 있다', async () => {
+  await open({})
+  expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요')
+  await click('YouTube Music으로 옮기기')
+  expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: { type: 'transfer', body: { matchId: 'job', selections: [
+   { key: '1:1:1', videoId: 'a', skip: false }, { key: '1:2:2', videoId: 'b', skip: false }, { key: '1:3:3', videoId: null, skip: true },
+  ] } } })
  })
 })
 

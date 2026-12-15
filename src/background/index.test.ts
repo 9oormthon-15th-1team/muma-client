@@ -22,6 +22,7 @@ describe('YouTube 계정 연결', () => {
         id: 'extension',
         getURL: () => 'chrome-extension://extension/',
         onInstalled: { addListener: vi.fn() },
+        onStartup: { addListener: vi.fn() },
         onMessage: { addListener: (value: Listener) => { listener = value } },
       },
       storage: { local: {
@@ -76,6 +77,14 @@ describe('YouTube 계정 연결', () => {
     vi.mocked(chrome.identity.launchWebAuthFlow).mockRejectedValueOnce(new Error('The user did not approve access.'))
     await connect({ type: 'transfer', body: {} })
     expect(saved.muma_notice_v2).toBe('The user did not approve access.')
+  })
+
+  it('한 번의 요청으로 검색을 접수하고 이어서 이전할 작업으로 남긴다', async () => {
+    saved.muma_draft_v2 = { selected: {} }
+    stubFetch(() => reply({ id: 'match', kind: 'MATCH', status: 'RUNNING' }), true)
+    expect(await connect({ type: 'move', body: { tracks: [] } })).toMatchObject({ ok: true, job: { id: 'match' } })
+    expect(saved.muma_move_v2).toEqual({ matchId: 'match' })
+    expect(saved.muma_draft_v2).toBeUndefined()
   })
 
   it('로그인만 할 때는 이전을 접수하지 않는다', async () => {
