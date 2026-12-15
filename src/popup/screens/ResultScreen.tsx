@@ -22,6 +22,8 @@ const guides: Record<string, string> = {
 export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: ResultScreenProps) {
   const count = (state: string) => job.data.items.filter((i) => i.state === state).length
   const failed = job.data.items.filter((i) => i.state === 'FAILED')
+  // SKIPPED는 YouTube Music에서 같은 곡을 찾지 못해 제외한 곡이다.
+  const missed = job.data.items.filter((i) => ['FAILED', 'SKIPPED'].includes(i.state))
   const playlists = job.data.targets.filter((t) => t.remoteId)
   const completed = job.status === 'COMPLETED'
 
@@ -29,7 +31,7 @@ export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: Resul
     <ScreenLayout onBack={onBack} scrollable>
       <ScreenHeader
         title={completed ? '성공적으로 옮겼어요' : statusLabel}
-        subtitle={`실제 추가 ${count('ADDED')}곡 · 실패 ${failed.length}곡 · 제외 ${count('SKIPPED')}곡`}
+        subtitle={`실제 추가 ${count('ADDED')}곡 · 실패 ${failed.length}곡 · 찾지 못함 ${count('SKIPPED')}곡`}
       />
 
       {completed && (
@@ -58,10 +60,10 @@ export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: Resul
         </a>
       ))}
 
-      {failed.length > 0 && (
+      {missed.length > 0 && (
         <div className="flex shrink-0 flex-col gap-[var(--spacing-4)]">
           <p className="m-0 text-body-small-bold text-[var(--color-text-inverse)]">옮기지 못한 곡</p>
-          {failed.map((i) => (
+          {missed.map((i) => (
             <p key={`${i.source.playlistId}:${i.source.position}`} className="m-0 text-body-small text-[var(--color-text-inverse-2)]">
               {i.source.title} · {i.source.artists}
             </p>

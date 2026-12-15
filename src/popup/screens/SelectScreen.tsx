@@ -8,6 +8,8 @@ interface SelectScreenProps {
   selectedPlaylists: Set<string>
   selectedSongs: Set<string>
   canProceed: boolean
+  /** 다음 단계 버튼의 문구 */
+  nextLabel?: string
   onToggleAllPlaylists: () => void
   onToggleSong: (seq: string, songId: string) => void
   onToggleAllSongs: (pl: Playlist) => void
@@ -81,6 +83,7 @@ export function SelectScreen({
   selectedPlaylists,
   selectedSongs,
   canProceed,
+  nextLabel = '다음',
   onToggleAllPlaylists,
   onToggleSong,
   onToggleAllSongs,
@@ -139,7 +142,7 @@ export function SelectScreen({
       </p>
 
       <PrimaryButton variant={canProceed ? 'primary' : 'outline'} disabled={!canProceed} onClick={onNext}>
-        {canProceed ? '다음' : '선택한 플레이리스트 옮기기'}
+        {canProceed ? nextLabel : '선택한 플레이리스트 옮기기'}
       </PrimaryButton>
     </ScreenLayout>
   )

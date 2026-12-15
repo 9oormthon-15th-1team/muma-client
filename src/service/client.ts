@@ -3,6 +3,11 @@ export interface Candidate { videoId: string; title: string; artists: { name: st
 export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string }
 export interface Job { id: string; kind: string; status: string; createdAt: string; data: { items: Item[]; targets: { sourceId: string; title: string; remoteId?: string }[]; error?: string } }
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+/** 검색이 끝나면 이어서 이전할 작업. retried는 검색에 실패한 곡을 이미 한 번 다시 찾았다는 뜻이다 */
+export interface Move { matchId: string; retried?: boolean }
+export const isRunning = (job?: Job) => !!job && ['QUEUED', 'RUNNING'].includes(job.status)
+// 서버가 고른 곡을 그대로 옮기고, 고르지 못한 곡은 제외한다.
+export const selectionsOf = (job: Job) => job.data.items.map((i) => ({ key: itemKey(i.source), videoId: i.videoId ?? null, skip: !i.videoId }))
 export const itemKey = (s: Source) => `${s.playlistId}:${s.position}:${s.melonSongId}`
 export class ApiError extends Error { constructor(public status: number, code: string) { super(code) } }
 export async function api<T>(path: string, method = 'GET', body?: unknown, requestKey?: string): Promise<T> {
@@ -20,7 +25,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, reque
     return value as T
   } finally { clearTimeout(timeout) }
 }
-export type AfterConnect = { type: 'transfer'; body: unknown } | { type: 'action'; jobId: string; action: string }
+export type AfterConnect = { type: 'move'; body: unknown } | { type: 'transfer'; body: unknown } | { type: 'action'; jobId: string; action: string }
 // 인증 창이 열리면 팝업이 닫혀 이 함수 뒤의 코드는 실행되지 않을 수 있다. 연결 뒤에 할 일은 next로 넘겨 백그라운드가 처리하게 한다.
 export async function google(purpose: 'login' | 'youtube', next?: AfterConnect): Promise<Job | undefined> {
   const response = await chrome.runtime.sendMessage({ type: 'MUMA_GOOGLE_AUTH', purpose, next })
@@ -40,7 +45,7 @@ export async function createJob(path: string, body: unknown): Promise<Job> {
     throw error
   }
   await chrome.storage.local.set({ muma_active_v2: { id: job.id, kind: job.kind } })
-  await chrome.storage.local.remove('muma_pending_v2')
+  await chrome.storage.local.remove(job.kind === 'TRANSFER' ? ['muma_pending_v2', 'muma_move_v2'] : 'muma_pending_v2')
   return job
 }
 export async function recoverPending(): Promise<Job | undefined> {

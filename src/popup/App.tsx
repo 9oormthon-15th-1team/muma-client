@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, createJob, google, itemKey, recoverPending, type Job } from '../service/client'
+import { api, google, isRunning, itemKey, recoverPending, selectionsOf, type Job } from '../service/client'
 import { songKeys, songSelectionKey } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
 import type { ExtractResult } from '../lib/types'
@@ -7,7 +7,7 @@ import { MainScreen } from './screens/MainScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { SelectScreen } from './screens/SelectScreen'
 import { MatchingScreen, VinylMatching } from './screens/MatchingScreen'
-import { CandidateScreen } from './screens/CandidateScreen'
+import { ReadyScreen } from './screens/ReadyScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { AccountScreen } from './screens/AccountScreen'
@@ -27,6 +27,8 @@ const messages: Record<string, string> = {
   ACTIVE_JOB_EXISTS: '이미 진행 중인 작업이 있어요. 최근 내역에서 확인해 주세요.',
   RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
   UNAUTHORIZED: '로그인이 만료됐어요. 다시 로그인해 주세요.',
+  RECONNECT_REQUIRED: 'Google 연결이 끊겼어요. 옮기기를 다시 눌러 주세요.',
+  NO_TRACKS_SELECTED: 'YouTube Music에서 옮길 수 있는 곡을 찾지 못했어요.',
   'The user did not approve access.': 'Google 연결 창이 닫혀 연결하지 못했어요. 다시 시도해 주세요.',
 }
 
@@ -34,7 +36,6 @@ type View = 'home' | 'flow' | 'history' | 'account'
 type Selection = Record<string, boolean>
 
 const jobPath = (kind: string, id: string) => `/${kind === 'MATCH' ? 'matches' : 'transfers'}/${id}`
-const isRunning = (job?: Job) => !!job && ['QUEUED', 'RUNNING'].includes(job.status)
 
 export function App() {
   const [checking, setChecking] = useState(true)
@@ -46,8 +47,8 @@ export function App() {
   const [extracted, setExtracted] = useState<ExtractResult>()
   const [selected, setSelected] = useState<Selection>({})
   const [job, setJob] = useState<Job>()
-  const [choices, setChoices] = useState<Record<string, string>>({})
-  const [reviewed, setReviewed] = useState<string[]>([])
+  // 검색이 끝나면 백그라운드가 이어서 이전할 검색 작업
+  const [movingId, setMovingId] = useState<string>()
   const [history, setHistory] = useState<Job[]>([])
 
   // busy는 다시 그려진 뒤에야 버튼을 막으므로, 그 전의 연타는 ref로 막는다.
@@ -77,11 +78,12 @@ export function App() {
       return
     }
     const pending = await recoverPending()
+    const saved = await chrome.storage.local.get(['muma_active_v2', 'muma_draft_v2', 'muma_notice_v2', 'muma_move_v2'])
+    setMovingId(saved.muma_move_v2?.matchId)
     if (pending) {
       setJob(pending)
       return
     }
-    const saved = await chrome.storage.local.get(['muma_active_v2', 'muma_draft_v2', 'muma_notice_v2'])
     if (saved.muma_notice_v2) {
       setError(messages[saved.muma_notice_v2] ?? saved.muma_notice_v2)
       await chrome.storage.local.remove('muma_notice_v2')
@@ -100,6 +102,7 @@ export function App() {
   // 백그라운드가 이전을 접수하거나 가져오기를 마치면, 열려 있는 팝업의 화면을 바꾼다.
   useEffect(() => {
     const onChanged = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (changes.muma_move_v2) setMovingId(changes.muma_move_v2.newValue?.matchId)
       const active = changes.muma_active_v2?.newValue
       if (active?.kind === 'TRANSFER') void api<Job>(jobPath(active.kind, active.id)).then((next) => { setJob(next); setView('flow') }).catch(() => {})
       const draft = changes.muma_draft_v2
@@ -121,8 +124,9 @@ export function App() {
     return () => chrome.storage.onChanged.removeListener(onChanged)
   }, [])
 
+  const moving = !!job && job.id === movingId
   useEffect(() => {
-    if (!job || !isRunning(job)) return
+    if (!job || !(isRunning(job) || moving)) return
     let current = true
     const timer = setInterval(() => {
       void api<Job>(jobPath(job.kind, job.id))
@@ -130,29 +134,7 @@ export function App() {
         .catch(() => setError('진행 상태를 불러오지 못했습니다. 다시 열어 확인해 주세요.'))
     }, 2000)
     return () => { current = false; clearInterval(timer) }
-  }, [job?.id, job?.status])
-
-  useEffect(() => {
-    if (!job || job.kind !== 'MATCH') return
-    void chrome.storage.local.get('muma_choices_v2').then((saved) => {
-      if (saved.muma_choices_v2?.jobId === job.id) setReviewed(saved.muma_choices_v2.reviewed ?? [])
-      setChoices((previous) => {
-        const stored = saved.muma_choices_v2?.jobId === job.id ? saved.muma_choices_v2.values : {}
-        const next = { ...stored, ...previous }
-        for (const item of job.data.items) {
-          if (!(itemKey(item.source) in next) && item.state === 'AUTO_SELECTED') next[itemKey(item.source)] = item.videoId ?? ''
-        }
-        return next
-      })
-    })
-  }, [job?.id, job?.status])
-
-  const choose = (next: Record<string, string>, reviewedKey?: string) => {
-    const nextReviewed = reviewedKey && !reviewed.includes(reviewedKey) ? [...reviewed, reviewedKey] : reviewed
-    setChoices(next)
-    setReviewed(nextReviewed)
-    void chrome.storage.local.set({ muma_choices_v2: { jobId: job?.id, values: next, reviewed: nextReviewed } })
-  }
+  }, [job?.id, job?.status, moving])
 
   const select = (next: Selection) => {
     setSelected(next)
@@ -165,19 +147,17 @@ export function App() {
     await chrome.runtime.sendMessage({ type: 'MUMA_IMPORT_START' })
   }
 
-  const search = async () => {
+  const move = async () => {
     const tracks = extracted!.playlists
       .flatMap((p) => p.songs.map((s, i) => ({ playlistId: p.seq, playlistTitle: p.title, position: i + 1, melonSongId: s.songId, title: s.title, artists: s.artist, album: s.album })))
       .filter((s) => selected[itemKey(s)])
-    setChoices({})
-    setReviewed([])
-    setJob(await createJob('/matches', { tracks }))
-    await chrome.storage.local.remove('muma_draft_v2')
+    const next = await google('youtube', { type: 'move', body: { tracks } })
+    setJob(next)
+    setExtracted(undefined)
   }
 
   const transfer = async () => {
-    const selections = job!.data.items.map((i) => ({ key: itemKey(i.source), videoId: choices[itemKey(i.source)] || null, skip: !choices[itemKey(i.source)], reviewed: reviewed.includes(itemKey(i.source)) }))
-    setJob(await google('youtube', { type: 'transfer', body: { matchId: job!.id, selections } }))
+    setJob(await google('youtube', { type: 'transfer', body: { matchId: job!.id, selections: selectionsOf(job!) } }))
   }
 
   const update = async (action: string) => {
@@ -192,8 +172,6 @@ export function App() {
   }
 
   const openJob = (next: Job) => {
-    setChoices({})
-    setReviewed([])
     setJob(next)
     setView('flow')
     void chrome.storage.local.set({ muma_active_v2: { id: next.id, kind: next.kind } })
@@ -230,7 +208,8 @@ export function App() {
           mark(keys, !keys.every((key) => selected[key]))
         }}
         onBack={goHome}
-        onNext={() => void run(search)}
+        nextLabel="YouTube Music으로 옮기기"
+        onNext={() => void run(move)}
       />
     )
   }
@@ -238,7 +217,7 @@ export function App() {
   const renderJob = (current: Job) => {
     const items = current.data.items
     const matching = current.kind === 'MATCH'
-    if (isRunning(current)) {
+    if (isRunning(current) || moving) {
       const waiting = items.filter((i) => ['PENDING', 'INTENT'].includes(i.state)).length
       const total = matching ? items.length : items.filter((i) => i.state !== 'SKIPPED').length
       const done = matching ? total - waiting : items.filter((i) => i.state === 'ADDED').length
@@ -270,16 +249,7 @@ export function App() {
       )
     }
     return (
-      <CandidateScreen
-        key={current.id}
-        items={items}
-        choices={choices}
-        busy={busy}
-        onBack={goHome}
-        onChoose={choose}
-        onRetry={() => void run(async () => setJob(await api<Job>(`/matches/${current.id}/retry`, 'POST')))}
-        onTransfer={() => void run(transfer)}
-      />
+      <ReadyScreen count={items.filter((i) => i.videoId).length} busy={busy} onBack={goHome} onTransfer={() => void run(transfer)} />
     )
   }
 
