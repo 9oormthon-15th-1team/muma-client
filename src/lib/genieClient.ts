@@ -42,7 +42,10 @@ export function parseGenieSongs(html: string): Song[] {
   const songs: Song[] = []
   for (const row of Array.from(doc.querySelectorAll('tr.list[songid]'))) {
     const songId = clean(row.getAttribute('songid'))
-    const title = clean(row.querySelector('a.title')?.textContent)
+    // 제목 링크 안에 19금·TITLE 같은 표시(span.icon)가 함께 들어 있어 빼고 읽는다.
+    const titleLink = row.querySelector('a.title')
+    titleLink?.querySelectorAll('.icon').forEach((mark) => mark.remove())
+    const title = clean(titleLink?.textContent)
     if (!/^\d+$/.test(songId) || !title) continue
     const artistLink = row.querySelector('a.artist')
     const albumLink = row.querySelector('a.albumtitle')

@@ -47,6 +47,14 @@ describe('지니 페이지 읽기', () => {
       songId: '118280464', trackNo: 1, title: '별이 뜨면', artist: 'groovy cat', album: '1994', artistIds: '83152168', albumId: '88589537',
     }])
   })
+
+  it('제목 링크 안의 19금·TITLE 표시는 제목에서 뺀다', () => {
+    // 실제 지니 페이지의 표시 구조
+    const marks = '<span class="icon icon-title">TITLE</span> <span class="icon icon-19">19<span class="hide">금</span></span> <span class="t_point"></span>'
+    const row = songRow('118274277', 'No More Flex').replace('> No More Flex</a>', `>${marks} No More Flex</a>`)
+    const [song] = parseGenieSongs(songPage([row]))
+    expect(song.title).toBe('No More Flex')
+  })
 })
 
 describe('지니에서 모두 가져오기', () => {
