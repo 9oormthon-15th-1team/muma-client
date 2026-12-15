@@ -10,11 +10,16 @@ export interface Song {
   songUrl?: string
 }
 
+/** 곡을 가져오는 음악 서비스 */
+export type SourcePlatform = 'MELON' | 'GENIE'
+
 export interface Playlist {
   seq: string
   title: string
   songCount: number
   songs: Song[]
+  /** 없으면 멜론에서 가져온 목록이다 */
+  platform?: SourcePlatform
 }
 
 export interface ExtractResult {

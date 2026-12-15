@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, google, isRunning, itemKey, recoverPending, selectionsOf, type Job } from '../service/client'
+import { api, createJob, google, isRunning, itemKey, recoverPending, type Job } from '../service/client'
 import { songKeys, songSelectionKey } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
-import type { ExtractResult } from '../lib/types'
+import type { ExtractResult, SourcePlatform } from '../lib/types'
 import { MainScreen } from './screens/MainScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { SelectScreen } from './screens/SelectScreen'
 import { MatchingScreen, VinylMatching } from './screens/MatchingScreen'
-import { ReadyScreen } from './screens/ReadyScreen'
+import { CandidateScreen } from './screens/CandidateScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { AccountScreen } from './screens/AccountScreen'
+import { ConsentScreen } from './screens/ConsentScreen'
+import { hasConsented, recordConsent } from '../lib/policy'
 
 const labels: Record<string, string> = {
   QUEUED: '접수됨',
@@ -39,6 +41,8 @@ const jobPath = (kind: string, id: string) => `/${kind === 'MATCH' ? 'matches' :
 
 export function App() {
   const [checking, setChecking] = useState(true)
+  // 이용약관과 개인정보처리방침에 동의했는지. 확인하기 전에는 undefined다
+  const [consented, setConsented] = useState<boolean>()
   const [signed, setSigned] = useState(false)
   const [busy, setBusy] = useState(false)
   const [extracting, setExtracting] = useState(false)
@@ -49,6 +53,12 @@ export function App() {
   const [job, setJob] = useState<Job>()
   // 검색이 끝나면 백그라운드가 이어서 이전할 검색 작업
   const [movingId, setMovingId] = useState<string>()
+  // 켜면 곡 확인 없이 AI가 고른 곡으로 바로 옮긴다. 기본은 사용자가 확인하는 흐름이다.
+  const [autoConfirm, setAutoConfirm] = useState(false)
+  // 확인 화면에서 곡별로 고른 영상. 빈 문자열은 이번 이전에서 제외한다는 뜻이다
+  const [choices, setChoices] = useState<Record<string, string>>({})
+  // 사용자가 후보를 직접 고른 곡. 이 선택만 다른 사용자와 나누는 곡 연결에 반영된다
+  const [reviewed, setReviewed] = useState<string[]>([])
   const [history, setHistory] = useState<Job[]>([])
 
   // busy는 다시 그려진 뒤에야 버튼을 막으므로, 그 전의 연타는 ref로 막는다.
@@ -78,8 +88,9 @@ export function App() {
       return
     }
     const pending = await recoverPending()
-    const saved = await chrome.storage.local.get(['muma_active_v2', 'muma_draft_v2', 'muma_notice_v2', 'muma_move_v2'])
+    const saved = await chrome.storage.local.get(['muma_active_v2', 'muma_draft_v2', 'muma_notice_v2', 'muma_move_v2', 'muma_auto_confirm_v2'])
     setMovingId(saved.muma_move_v2?.matchId)
+    setAutoConfirm(saved.muma_auto_confirm_v2 === true)
     if (pending) {
       setJob(pending)
       return
@@ -96,6 +107,7 @@ export function App() {
   }
 
   useEffect(() => {
+    void hasConsented().then(setConsented)
     void load().catch(() => {}).finally(() => setChecking(false))
   }, [])
 
@@ -136,28 +148,71 @@ export function App() {
     return () => { current = false; clearInterval(timer) }
   }, [job?.id, job?.status, moving])
 
+  // 확인 화면을 다시 열어도 고르던 곡이 남도록 저장해 둔다. 자동 선택된 곡은 미리 골라 둔다.
+  useEffect(() => {
+    if (!job || job.kind !== 'MATCH') return
+    void chrome.storage.local.get('muma_choices_v2').then((saved) => {
+      const mine = saved.muma_choices_v2?.jobId === job.id
+      if (mine) setReviewed(saved.muma_choices_v2.reviewed ?? [])
+      setChoices((previous) => {
+        const next = { ...(mine ? saved.muma_choices_v2.values : {}), ...previous }
+        for (const item of job.data.items) {
+          if (!(itemKey(item.source) in next) && item.state === 'AUTO_SELECTED') next[itemKey(item.source)] = item.videoId ?? ''
+        }
+        return next
+      })
+    })
+  }, [job?.id, job?.status])
+
+  const choose = (next: Record<string, string>, reviewedKey?: string) => {
+    const nextReviewed = reviewedKey && !reviewed.includes(reviewedKey) ? [...reviewed, reviewedKey] : reviewed
+    setChoices(next)
+    setReviewed(nextReviewed)
+    void chrome.storage.local.set({ muma_choices_v2: { jobId: job?.id, values: next, reviewed: nextReviewed } })
+  }
+
+  const toggleAutoConfirm = () => {
+    setAutoConfirm(!autoConfirm)
+    void chrome.storage.local.set({ muma_auto_confirm_v2: !autoConfirm })
+  }
+
   const select = (next: Selection) => {
     setSelected(next)
     void chrome.storage.local.set({ muma_draft_v2: { extracted, selected: next } })
   }
 
-  const extract = async () => {
+  const extract = async (platform: SourcePlatform) => {
     setExtracting(true)
     setJob(undefined)
-    await chrome.runtime.sendMessage({ type: 'MUMA_IMPORT_START' })
+    await chrome.runtime.sendMessage({ type: 'MUMA_IMPORT_START', platform })
   }
 
+  const selectedTracks = () => extracted!.playlists
+    .flatMap((p) => p.songs.map((s, i) => ({ playlistId: p.seq, playlistTitle: p.title, position: i + 1, songId: s.songId, platform: p.platform ?? 'MELON', title: s.title, artists: s.artist, album: s.album })))
+    .filter((s) => selected[itemKey(s)])
+
+  // AI 추천으로 확정: 검색이 끝나면 백그라운드가 추천 곡으로 바로 옮긴다.
   const move = async () => {
-    const tracks = extracted!.playlists
-      .flatMap((p) => p.songs.map((s, i) => ({ playlistId: p.seq, playlistTitle: p.title, position: i + 1, melonSongId: s.songId, title: s.title, artists: s.artist, album: s.album })))
-      .filter((s) => selected[itemKey(s)])
-    const next = await google('youtube', { type: 'move', body: { tracks } })
+    const next = await google('youtube', { type: 'move', body: { tracks: selectedTracks() } })
     setJob(next)
     setExtracted(undefined)
   }
 
+  // 확인 후 이전: 검색만 하고, 끝나면 확인 화면에서 곡을 고른다.
+  const search = async () => {
+    setChoices({})
+    setReviewed([])
+    setJob(await createJob('/matches', { tracks: selectedTracks() }))
+    setExtracted(undefined)
+    await chrome.storage.local.remove('muma_draft_v2')
+  }
+
   const transfer = async () => {
-    setJob(await google('youtube', { type: 'transfer', body: { matchId: job!.id, selections: selectionsOf(job!) } }))
+    const selections = job!.data.items.map((i) => {
+      const key = itemKey(i.source)
+      return { key, videoId: choices[key] || null, skip: !choices[key], reviewed: reviewed.includes(key) }
+    })
+    setJob(await google('youtube', { type: 'transfer', body: { matchId: job!.id, selections } }))
   }
 
   const update = async (action: string) => {
@@ -172,6 +227,8 @@ export function App() {
   }
 
   const openJob = (next: Job) => {
+    setChoices({})
+    setReviewed([])
     setJob(next)
     setView('flow')
     void chrome.storage.local.set({ muma_active_v2: { id: next.id, kind: next.kind } })
@@ -208,8 +265,10 @@ export function App() {
           mark(keys, !keys.every((key) => selected[key]))
         }}
         onBack={goHome}
-        nextLabel="YouTube Music으로 옮기기"
-        onNext={() => void run(move)}
+        nextLabel={autoConfirm ? 'YouTube Music으로 옮기기' : '곡 찾기'}
+        autoConfirm={autoConfirm}
+        onToggleAutoConfirm={toggleAutoConfirm}
+        onNext={() => void run(autoConfirm ? move : search)}
       />
     )
   }
@@ -249,11 +308,23 @@ export function App() {
       )
     }
     return (
-      <ReadyScreen count={items.filter((i) => i.videoId).length} busy={busy} onBack={goHome} onTransfer={() => void run(transfer)} />
+      <CandidateScreen
+        key={current.id}
+        items={items}
+        choices={choices}
+        busy={busy}
+        onBack={goHome}
+        onChoose={choose}
+        onRetry={() => void run(async () => setJob(await api<Job>(`/matches/${current.id}/retry`, 'POST')))}
+        onTransfer={() => void run(transfer)}
+      />
     )
   }
 
   const renderScreen = () => {
+    if (consented === false) {
+      return <ConsentScreen busy={busy} onAgree={() => void run(async () => { await recordConsent(); setConsented(true) })} />
+    }
     if (!signed) {
       return (
         <MainScreen
@@ -266,7 +337,7 @@ export function App() {
     if (extracting) {
       return (
         <ScreenLayout>
-          <ScreenHeader title="플레이리스트를 불러오는 중이에요" subtitle="멜론 계정에 저장된 플레이리스트를 확인하고 있어요." />
+          <ScreenHeader title="플레이리스트를 불러오는 중이에요" subtitle="음악 서비스 계정에 저장된 플레이리스트를 확인하고 있어요." />
           <div className="flex flex-1 items-center justify-center"><VinylMatching /></div>
           <p className="animate-blink loading-dots m-0 text-center text-body text-[var(--color-text-inverse-2)]">창을 닫아도 계속 진행돼요</p>
         </ScreenLayout>
@@ -294,7 +365,7 @@ export function App() {
       <HomeScreen
         busy={busy}
         onResume={job || extracted ? () => setView('flow') : undefined}
-        onExtract={() => void run(extract)}
+        onExtract={(platform) => void run(() => extract(platform))}
         onHistory={() => void run(openHistory)}
         onAccount={() => setView('account')}
       />

@@ -1,12 +1,12 @@
 import { api, createJob, type AfterConnect, type Job } from '../service/client'
-import { importFromMelon, isImporting } from './melonImport'
+import { importPlaylists, isImporting } from './playlistImport'
 import { finishMove } from './move'
 
 const base = import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '')
 const key = 'muma_session_v2'
 async function initialize() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-  await chrome.storage.local.remove(['spotify_access_token', 'spotify_refresh_token', 'spotify_expires_at', 'popup_session_v1', 'muma_choices_v2'])
+  await chrome.storage.local.remove(['spotify_access_token', 'spotify_refresh_token', 'spotify_expires_at', 'popup_session_v1'])
 }
 void initialize()
 chrome.runtime.onInstalled.addListener(() => { void initialize() })
@@ -62,7 +62,7 @@ async function connectAndContinue(purpose: 'login' | 'youtube', next?: AfterConn
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || sender.tab || !sender.url?.startsWith(chrome.runtime.getURL(''))) return
-  if (message.type === 'MUMA_IMPORT_START') void importFromMelon()
+  if (message.type === 'MUMA_IMPORT_START') void importPlaylists(message.platform === 'GENIE' ? 'GENIE' : 'MELON')
   if (message.type === 'MUMA_IMPORT_START' || message.type === 'MUMA_IMPORT_STATUS') {
     respond({ importing: isImporting() })
     return

@@ -1,4 +1,6 @@
-export interface Source { playlistId: string; playlistTitle: string; position: number; melonSongId: string; title: string; artists: string; album: string; key?: string }
+import type { SourcePlatform } from '../lib/types'
+// 예전 작업에는 곡 ID가 melonSongId로, 서비스 없이 저장돼 있다.
+export interface Source { playlistId: string; playlistTitle: string; position: number; songId?: string; melonSongId?: string; platform?: SourcePlatform; title: string; artists: string; album: string; key?: string }
 export interface Candidate { videoId: string; title: string; artists: { name: string }[] }
 export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string }
 export interface Job { id: string; kind: string; status: string; createdAt: string; data: { items: Item[]; targets: { sourceId: string; title: string; remoteId?: string }[]; error?: string } }
@@ -8,7 +10,9 @@ export interface Move { matchId: string; retried?: boolean }
 export const isRunning = (job?: Job) => !!job && ['QUEUED', 'RUNNING'].includes(job.status)
 // 서버가 고른 곡을 그대로 옮기고, 고르지 못한 곡은 제외한다.
 export const selectionsOf = (job: Job) => job.data.items.map((i) => ({ key: itemKey(i.source), videoId: i.videoId ?? null, skip: !i.videoId }))
-export const itemKey = (s: Source) => `${s.playlistId}:${s.position}:${s.melonSongId}`
+/** 서버의 곡 키와 같아야 한다. 멜론은 예전 키를 그대로 쓰고, 다른 서비스는 앞에 서비스를 붙인다 */
+export const platformPrefix = (platform?: SourcePlatform) => (platform && platform !== 'MELON' ? `${platform}:` : '')
+export const itemKey = (s: Source) => `${platformPrefix(s.platform)}${s.playlistId}:${s.position}:${s.songId ?? s.melonSongId}`
 export class ApiError extends Error { constructor(public status: number, code: string) { super(code) } }
 export async function api<T>(path: string, method = 'GET', body?: unknown, requestKey?: string): Promise<T> {
   const saved = await chrome.storage.local.get('muma_session_v2')
