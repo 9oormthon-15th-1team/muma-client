@@ -84,9 +84,9 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
     setLimit(PAGE_SIZE)
   }
 
-  // 서버가 가장 가깝다고 고른 곡이 있으면 그 곡을, 없으면 첫 후보를 고른다.
+  // 서버가 가장 가깝다고 고른 곡이 있으면 그 곡을 고른다. 없으면 맞는 곡이 없다는 뜻이라 엉뚱한 첫 후보 대신 건너뛴다.
   function chooseFirstForRest() {
-    const rest = unresolved.map((i) => [itemKey(i.source), i.videoId ?? i.candidates[0]?.videoId ?? ''])
+    const rest = unresolved.map((i) => [itemKey(i.source), i.videoId ?? ''])
     onChoose({ ...choices, ...Object.fromEntries(rest) })
   }
 

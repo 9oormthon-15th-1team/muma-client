@@ -38,6 +38,8 @@ describe('검색이 끝난 작업', () => {
   { source: source(1, '자동 곡'), state: 'AUTO_SELECTED', videoId: 'a', candidates: [{ videoId: 'a', title: '자동 곡', artists: [] }] },
   { source: source(2, '비슷한 곡'), state: 'REVIEW_REQUIRED', videoId: 'b', candidates: [{ videoId: 'c', title: '다른 곡', artists: [] }, { videoId: 'b', title: '비슷한 곡', artists: [] }] },
   { source: source(3, '없는 곡'), state: 'NOT_FOUND', candidates: [] },
+  // 서버가 맞는 곡을 고르지 못해 후보만 있는 곡
+  { source: source(4, '못 찾은 곡'), state: 'REVIEW_REQUIRED', candidates: [{ videoId: 'd', title: '엉뚱한 곡', artists: [] }] },
  ] } }
  const sendMessage = vi.fn(async (message: { type: string }) => message.type === 'MUMA_GOOGLE_AUTH' ? { ok: true, job } : { importing: false })
  const open = async (saved: object) => {
@@ -53,17 +55,19 @@ describe('검색이 끝난 작업', () => {
  })
  it('확인이 필요한 곡을 먼저 묻고, 남은 곡은 서버가 추천한 후보로 고를 수 있다', async () => {
   await open({})
-  expect(element.textContent).toContain('2곡의 후보를 골라주세요')
-  await click('남은 2곡 추천 후보로 선택')
+  expect(element.textContent).toContain('3곡의 후보를 골라주세요')
+  await click('남은 3곡 추천 후보로 선택')
   await click('YouTube Music으로 옮기기')
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: { type: 'transfer', body: { matchId: 'job', selections: [
    { key: '1:1:1', videoId: 'a', skip: false, reviewed: false }, { key: '1:2:2', videoId: 'b', skip: false, reviewed: false }, { key: '1:3:3', videoId: null, skip: true, reviewed: false },
+   // 서버가 추천하지 않은 곡은 엉뚱한 첫 후보를 옮기지 않고 건너뛴다.
+   { key: '1:4:4', videoId: null, skip: true, reviewed: false },
   ] } } })
  })
  it('사용자가 직접 고른 후보는 확인한 곡으로 보낸다', async () => {
   await open({})
   await click('다른 곡')
-  await click('남은 1곡 추천 후보로 선택')
+  await click('남은 2곡 추천 후보로 선택')
   await click('YouTube Music으로 옮기기')
   const body = (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body
   expect(body.selections[1]).toEqual({ key: '1:2:2', videoId: 'c', skip: false, reviewed: true })
