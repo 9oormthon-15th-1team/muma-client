@@ -6,7 +6,7 @@ const base = import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '')
 const key = 'muma_session_v2'
 async function initialize() {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
-  await chrome.storage.local.remove(['spotify_access_token', 'spotify_refresh_token', 'spotify_expires_at', 'popup_session_v1', 'muma_choices_v2'])
+  await chrome.storage.local.remove(['spotify_access_token', 'spotify_refresh_token', 'spotify_expires_at', 'popup_session_v1'])
 }
 void initialize()
 chrome.runtime.onInstalled.addListener(() => { void initialize() })
