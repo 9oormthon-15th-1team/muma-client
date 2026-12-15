@@ -11,6 +11,8 @@ import { CandidateScreen } from './screens/CandidateScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { AccountScreen } from './screens/AccountScreen'
+import { ConsentScreen } from './screens/ConsentScreen'
+import { hasConsented, recordConsent } from '../lib/policy'
 
 const labels: Record<string, string> = {
   QUEUED: '접수됨',
@@ -39,6 +41,8 @@ const jobPath = (kind: string, id: string) => `/${kind === 'MATCH' ? 'matches' :
 
 export function App() {
   const [checking, setChecking] = useState(true)
+  // 이용약관과 개인정보처리방침에 동의했는지. 확인하기 전에는 undefined다
+  const [consented, setConsented] = useState<boolean>()
   const [signed, setSigned] = useState(false)
   const [busy, setBusy] = useState(false)
   const [extracting, setExtracting] = useState(false)
@@ -103,6 +107,7 @@ export function App() {
   }
 
   useEffect(() => {
+    void hasConsented().then(setConsented)
     void load().catch(() => {}).finally(() => setChecking(false))
   }, [])
 
@@ -317,6 +322,9 @@ export function App() {
   }
 
   const renderScreen = () => {
+    if (consented === false) {
+      return <ConsentScreen busy={busy} onAgree={() => void run(async () => { await recordConsent(); setConsented(true) })} />
+    }
     if (!signed) {
       return (
         <MainScreen
@@ -329,7 +337,7 @@ export function App() {
     if (extracting) {
       return (
         <ScreenLayout>
-          <ScreenHeader title="플레이리스트를 불러오는 중이에요" subtitle="멜론 계정에 저장된 플레이리스트를 확인하고 있어요." />
+          <ScreenHeader title="플레이리스트를 불러오는 중이에요" subtitle="음악 서비스 계정에 저장된 플레이리스트를 확인하고 있어요." />
           <div className="flex flex-1 items-center justify-center"><VinylMatching /></div>
           <p className="animate-blink loading-dots m-0 text-center text-body text-[var(--color-text-inverse-2)]">창을 닫아도 계속 진행돼요</p>
         </ScreenLayout>
