@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { extractAllFromGenie, isGenieLoggedIn, parseGeniePlaylists, parseGenieSongs } from './genieClient'
+import {
+  extractAllFromGenie,
+  fetchGenieSongDuration,
+  isGenieLoggedIn,
+  parseGenieDurationSeconds,
+  parseGeniePlaylists,
+  parseGenieSongDetailDuration,
+  parseGenieSongs,
+} from './genieClient'
 
 // 실제 /myMusic/myMusicPlayList 응답에서 줄인 구조
 const playlistPage = (items: { seq: string; title: string; count: number }[]) => `
@@ -55,6 +63,19 @@ describe('지니 페이지 읽기', () => {
     const [song] = parseGenieSongs(songPage([row]))
     expect(song.title).toBe('No More Flex')
   })
+
+  it('곡 상세 페이지(.info-data li)에서 재생시간을 초 단위로 읽는다', () => {
+    const songInfoHtml = `
+      <ul class="info-data">
+        <li><span class="name"><img src="/imageg/web/detail/txt_4.png" alt="장르" /></span><span class="value">가요 / R&amp;B/소울</span></li>
+        <li><span class="name"><img src="/imageg/web/detail/txt_8.png" alt="재생시간" /></span><span class="value">03:11</span></li>
+      </ul>`
+    expect(parseGenieDurationSeconds('03:11')).toBe(191)
+    expect(parseGenieDurationSeconds('1:02:10')).toBe(3730)
+    expect(parseGenieDurationSeconds('00:00')).toBeUndefined()
+    expect(parseGenieSongDetailDuration(songInfoHtml)).toBe(191)
+    expect(parseGenieSongDetailDuration('<div></div>')).toBeUndefined()
+  })
 })
 
 describe('지니에서 모두 가져오기', () => {
@@ -94,5 +115,14 @@ describe('지니에서 모두 가져오기', () => {
   it('플레이리스트가 하나도 없으면 PLAYLIST_LIST_EMPTY로 멈춘다', async () => {
     pages['/myMusic/myMusicPlayList'] = playlistPage([])
     await expect(extractAllFromGenie()).rejects.toThrow('PLAYLIST_LIST_EMPTY')
+  })
+
+  it('곡 상세 페이지 요청으로 재생시간(초)을 조회하고 실패 시 undefined를 돌려준다', async () => {
+    pages['/detail/songInfo?xgnm=118286330'] = `
+      <ul class="info-data">
+        <li><span class="name"><img src="/imageg/web/detail/txt_8.png" alt="재생시간" /></span><span class="value">03:11</span></li>
+      </ul>`
+    await expect(fetchGenieSongDuration('118286330')).resolves.toBe(191)
+    await expect(fetchGenieSongDuration('999')).resolves.toBeUndefined()
   })
 })

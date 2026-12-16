@@ -100,6 +100,18 @@ describe('곡 찾기 방식', () => {
   await click('YouTube Music으로 옮기기')
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: { type: 'move', body: { tracks: [track] } } })
  })
+ it('durationSeconds가 있는 곡은 /matches 요청에 포함하고 없으면 생략한다', async () => {
+  const timedSong = { songId: '10', trackNo: 1, title: '길이곡', artist: '가수', album: '앨범', durationSeconds: 215 }
+  const timedExtracted = { extractedAt: '', playlists: [{ seq: '1', title: '목록', songCount: 1, songs: [timedSong] }] }
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { set: vi.fn(async () => undefined), remove: vi.fn(async () => undefined), get: vi.fn(async () => ({ muma_draft_v2: { extracted: timedExtracted, selected: { '1:1:10': true } } })) } } })
+  vi.mocked(api).mockResolvedValue({ id: 'user' } as never)
+  vi.mocked(createJob).mockResolvedValue({ id: 'match', kind: 'MATCH', status: 'QUEUED', createdAt: '', data: { items: [], targets: [] } })
+  await act(async () => { root.render(<App />) })
+  await click('곡 찾기')
+  expect(createJob).toHaveBeenCalledWith('/matches', {
+   tracks: [{ playlistId: '1', playlistTitle: '목록', position: 1, songId: '10', platform: 'MELON', title: '길이곡', artists: '가수', album: '앨범', durationSeconds: 215 }],
+  })
+ })
 })
 
 describe('곡 선택', () => {

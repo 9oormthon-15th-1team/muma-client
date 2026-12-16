@@ -1,6 +1,6 @@
 import type { SourcePlatform } from '../lib/types'
 // 예전 작업에는 곡 ID가 melonSongId로, 서비스 없이 저장돼 있다.
-export interface Source { playlistId: string; playlistTitle: string; position: number; songId?: string; melonSongId?: string; platform?: SourcePlatform; title: string; artists: string; album: string; key?: string }
+export interface Source { playlistId: string; playlistTitle: string; position: number; songId?: string; melonSongId?: string; platform?: SourcePlatform; title: string; artists: string; album: string; durationSeconds?: number; key?: string }
 export interface Candidate { videoId: string; title: string; artists: { name: string }[] }
 export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string }
 export interface Job { id: string; kind: string; status: string; createdAt: string; data: { items: Item[]; targets: { sourceId: string; title: string; remoteId?: string }[]; error?: string } }

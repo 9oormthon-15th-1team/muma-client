@@ -188,7 +188,17 @@ export function App() {
   }
 
   const selectedTracks = () => extracted!.playlists
-    .flatMap((p) => p.songs.map((s, i) => ({ playlistId: p.seq, playlistTitle: p.title, position: i + 1, songId: s.songId, platform: p.platform ?? 'MELON', title: s.title, artists: s.artist, album: s.album })))
+    .flatMap((p) => p.songs.map((s, i) => ({
+      playlistId: p.seq,
+      playlistTitle: p.title,
+      position: i + 1,
+      songId: s.songId,
+      platform: p.platform ?? 'MELON',
+      title: s.title,
+      artists: s.artist,
+      album: s.album,
+      ...(s.durationSeconds !== undefined ? { durationSeconds: s.durationSeconds } : {}),
+    })))
     .filter((s) => selected[itemKey(s)])
 
   // AI 추천으로 확정: 검색이 끝나면 백그라운드가 추천 곡으로 바로 옮긴다.

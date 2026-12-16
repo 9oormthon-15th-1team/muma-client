@@ -68,6 +68,40 @@ async function fetchText(path: string): Promise<string> {
   return response.text()
 }
 
+export function parseGenieDurationSeconds(raw: string | null | undefined): number | undefined {
+  const value = clean(raw)
+  if (!value) return undefined
+  const clock = value.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/)
+  if (!clock) return undefined
+  const seconds = Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3])
+  return seconds > 0 ? seconds : undefined
+}
+
+export function parseGenieSongDetailDuration(html: string): number | undefined {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  for (const li of Array.from(doc.querySelectorAll('.info-data li'))) {
+    const label = li.querySelector('img[alt]')?.getAttribute('alt') ?? li.querySelector('.attr')?.textContent
+    if (clean(label).includes('재생시간')) {
+      const sec = parseGenieDurationSeconds(li.querySelector('.value')?.textContent)
+      if (sec !== undefined) return sec
+    }
+  }
+  return undefined
+}
+
+/**
+ * 선택적(옵트인) 재생시간 보강: 지니 곡 상세 페이지(/detail/songInfo?xgnm=)에서 재생시간(초)을 읽는다.
+ * extractAllFromGenie() 기본 추출에서는 rate-limit 보호를 위해 호출하지 않는다.
+ */
+export async function fetchGenieSongDuration(songId: string): Promise<number | undefined> {
+  try {
+    const html = await fetchText(`/detail/songInfo?xgnm=${encodeURIComponent(songId)}`)
+    return parseGenieSongDetailDuration(html)
+  } catch {
+    return undefined
+  }
+}
+
 /** 첫 페이지부터 빈 페이지가 나올 때까지 읽는다. 같은 페이지가 반복되면 멈춘다. */
 async function readPages<T>(path: (page: number) => string, parse: (html: string) => T[], id: (item: T) => string, first?: string): Promise<T[]> {
   const all: T[] = []

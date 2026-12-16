@@ -8,6 +8,7 @@ export interface Song {
   albumId?: string
   likes?: string
   songUrl?: string
+  durationSeconds?: number
 }
 
 /** 곡을 가져오는 음악 서비스 */
