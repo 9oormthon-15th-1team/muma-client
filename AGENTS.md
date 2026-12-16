@@ -110,3 +110,8 @@ feat: dev 서버 포트를 5175로 변경 (5173/5174 충돌 회피)
 docs: CRXJS 내부 아키텍처 분석 문서 추가
 chore: CRXJS + React + Vite + TypeScript 크롬 익스텐션 스타터 구성
 ```
+
+## 문서 작성 규칙
+
+- 프로젝트 전반의 문서 구조와 기록 규칙은 `muma-backend/docs/RULES.md`를 따른다.
+- 매칭·검증 규칙(추출 필드 포함)을 변경할 때는 `muma-backend/docs/specs/matching-verification-spec.md`를 함께 확인·갱신하고, 작업 결과는 `muma-backend/docs/worklog.md`에 기록한다.
