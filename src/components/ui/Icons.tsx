@@ -11,10 +11,15 @@ export function IconBack({ onClick }: { onClick?: () => void }) {
 }
 
 /** Expand/collapse button (32x32) — glass surface */
-export function IconArrow({ expanded, onClick }: { expanded: boolean; onClick?: () => void }) {
+export function IconArrow({ expanded, onClick, disabled, label }: {
+  expanded: boolean; onClick?: () => void; disabled?: boolean; label?: string
+}) {
   return (
     <button
       onClick={onClick}
+      disabled={disabled}
+      aria-expanded={expanded}
+      aria-label={label}
       className="glass flex size-[var(--size-icon-lg)] cursor-pointer items-center justify-center rounded-[var(--radius-9)] border-none bg-[var(--color-bg-secondary)]"
     >
       <img

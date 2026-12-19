@@ -7,14 +7,13 @@ interface ResultScreenProps {
   statusLabel: string
   busy: boolean
   onBack: () => void
-  onAction: (action: 'resume' | 'reconcile' | 'cancel') => void
+  onAction: (action: 'resume' | 'cancel') => void
 }
 
 const guides: Record<string, string> = {
   PARTIAL: '일부 곡을 옮기지 못했어요.',
   RECONNECT_REQUIRED: 'Google을 다시 연결하면 이어서 옮길 수 있어요.',
   QUOTA_PAUSED: '내일 다시 이어서 옮길 수 있어요.',
-  RECONCILE_REQUIRED: '성공 여부가 불명확한 요청이 있어요. 실제 목록을 확인한 뒤에만 이어갈게요.',
   CANCELLED: '이전을 중단했어요. 이미 옮긴 곡은 그대로 남아 있어요.',
   FAILED: '이전을 마치지 못했어요.',
 }
@@ -22,16 +21,19 @@ const guides: Record<string, string> = {
 export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: ResultScreenProps) {
   const count = (state: string) => job.data.items.filter((i) => i.state === state).length
   const failed = job.data.items.filter((i) => i.state === 'FAILED')
+  const unconfirmed = job.data.items.filter((i) => i.state === 'UNCONFIRMED')
   // SKIPPED는 YouTube Music에서 같은 곡을 찾지 못해 제외한 곡이다.
   const missed = job.data.items.filter((i) => ['FAILED', 'SKIPPED'].includes(i.state))
   const playlists = job.data.targets.filter((t) => t.remoteId)
   const completed = job.status === 'COMPLETED'
+  const canResume = ['RECONNECT_REQUIRED', 'QUOTA_PAUSED'].includes(job.status) || job.status === 'PARTIAL' && failed.length > 0
+  const guide = guides[job.status]
 
   return (
     <ScreenLayout onBack={onBack} scrollable>
       <ScreenHeader
         title={completed ? '성공적으로 옮겼어요' : statusLabel}
-        subtitle={`실제 추가 ${count('ADDED')}곡 · 실패 ${failed.length}곡 · 찾지 못함 ${count('SKIPPED')}곡`}
+        subtitle={`실제 추가 ${count('ADDED')}곡 · 실패 ${failed.length}곡 · 찾지 못함 ${count('SKIPPED')}곡${unconfirmed.length ? ` · 추가 여부 미확인 ${unconfirmed.length}곡` : ''}`}
       />
 
       {completed && (
@@ -39,7 +41,7 @@ export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: Resul
           <VinylTurntable />
         </div>
       )}
-      {guides[job.status] && <p className="m-0 shrink-0 text-body-small text-[var(--color-text-warning)]">{guides[job.status]}</p>}
+      {guide && <p role="status" className="m-0 shrink-0 text-body-small text-[var(--color-text-warning)]">{guide}</p>}
 
       <div className="flex w-full shrink-0 gap-[var(--spacing-16)]">
         <StatCard label="옮긴 플레이리스트" value={`${playlists.length}개`} accent icon={<IconPlaylist />} />
@@ -71,13 +73,20 @@ export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: Resul
         </div>
       )}
 
-      {['RECONNECT_REQUIRED', 'QUOTA_PAUSED', 'PARTIAL'].includes(job.status) && (
-        <PrimaryButton disabled={busy} onClick={() => onAction('resume')}>Google 재연결 후 이어가기</PrimaryButton>
+      {unconfirmed.length > 0 && (
+        <div className="flex shrink-0 flex-col gap-[var(--spacing-4)]">
+          <p className="m-0 text-body-small-bold text-[var(--color-text-inverse)]">추가 여부를 확인하지 못한 곡</p>
+          {unconfirmed.map((i) => (
+            <p key={`${i.source.platform ?? 'MELON'}:${i.source.playlistId}:${i.source.position}`} className="m-0 text-body-small text-[var(--color-text-inverse-2)]">
+              {i.source.title} · {i.source.artists}
+            </p>
+          ))}
+        </div>
       )}
-      {job.status === 'RECONCILE_REQUIRED' && (
-        <PrimaryButton disabled={busy} onClick={() => onAction('reconcile')}>실제 목록과 대조하기</PrimaryButton>
+      {canResume && (
+        <PrimaryButton disabled={busy} onClick={() => onAction('resume')}>이전 계속하기</PrimaryButton>
       )}
-      {!['COMPLETED', 'CANCELLED'].includes(job.status) && (
+      {canResume && (
         <PrimaryButton variant="outline" disabled={busy} onClick={() => onAction('cancel')}>이전 중단</PrimaryButton>
       )}
     </ScreenLayout>

@@ -1,5 +1,5 @@
 import { parseSongList, parsePlaylistSeqs } from './melonParser'
-import type { ExtractResult, MelonSessionResult, MelonSessionStatus, Playlist } from './types'
+import type { ExtractResult, MelonSessionResult, MelonSessionStatus, Playlist, PlaylistRead } from './types'
 
 const PLAYLIST_LIST_PATH = '/mymusic/playlist/mymusicplaylist_list.htm'
 
@@ -211,12 +211,14 @@ export async function fetchPlaylistSongs(seq: string) {
   return songs.map((song, index) => ({ ...song, trackNo: index + 1 }))
 }
 
-export async function extractAll(memberKey?: string): Promise<ExtractResult> {
-  const refs = parsePlaylistSeqs(await fetchPlaylistListHtml(memberKey))
-
-
+export async function extractAll(memberKey?: string, read?: PlaylistRead): Promise<ExtractResult> {
+  const refs = read?.type === 'songs' ? read.playlists : parsePlaylistSeqs(await fetchPlaylistListHtml(memberKey))
   if (refs.length === 0) {
     throw new Error('PLAYLIST_IDS_NOT_FOUND')
+  }
+  const extractedAt = new Date().toISOString()
+  if (read?.type === 'list') {
+    return { extractedAt, playlists: refs.map(({ seq, title }) => ({ seq, title, songCount: 0, songs: [], pendingSongs: {} })) }
   }
   const playlists: Playlist[] = []
   for (const ref of refs) {
@@ -230,5 +232,5 @@ export async function extractAll(memberKey?: string): Promise<ExtractResult> {
     })
     await sleep(300) // rate-limit 회피
   }
-  return { playlists, extractedAt: new Date().toISOString() }
+  return { playlists, extractedAt }
 }

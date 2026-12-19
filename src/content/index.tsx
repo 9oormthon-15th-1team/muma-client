@@ -23,7 +23,7 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (msg?.type !== 'EXTRACT_ALL') return
-    extractAll(msg.memberKey)
+    extractAll(msg.memberKey, msg.read)
       .then((result) => {
           sendResponse({ ok: true, result })
       })

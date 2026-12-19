@@ -1,4 +1,4 @@
-import type { ExtractResult, Playlist, Song } from './types'
+import type { ExtractResult, Playlist, PlaylistRead, Song } from './types'
 
 // 지니 마이뮤직의 플레이리스트를 읽는다. 지니 도메인(콘텐츠 스크립트)에서 로그인 쿠키로 요청한다.
 // 목록: /myMusic/myMusicPlayList, 곡: /myMusic/myfolder?mxnm=목록ID, 둘 다 pg로 페이지를 넘긴다.
@@ -42,7 +42,10 @@ export function parseGenieSongs(html: string): Song[] {
   const songs: Song[] = []
   for (const row of Array.from(doc.querySelectorAll('tr.list[songid]'))) {
     const songId = clean(row.getAttribute('songid'))
-    const title = clean(row.querySelector('a.title')?.textContent)
+    // 제목 링크 안에 19금·TITLE 같은 표시(span.icon)가 함께 들어 있어 빼고 읽는다.
+    const titleLink = row.querySelector('a.title')
+    titleLink?.querySelectorAll('.icon').forEach((mark) => mark.remove())
+    const title = clean(titleLink?.textContent)
     if (!/^\d+$/.test(songId) || !title) continue
     const artistLink = row.querySelector('a.artist')
     const albumLink = row.querySelector('a.albumtitle')
@@ -65,6 +68,40 @@ async function fetchText(path: string): Promise<string> {
   return response.text()
 }
 
+export function parseGenieDurationSeconds(raw: string | null | undefined): number | undefined {
+  const value = clean(raw)
+  if (!value) return undefined
+  const clock = value.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/)
+  if (!clock) return undefined
+  const seconds = Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3])
+  return seconds > 0 ? seconds : undefined
+}
+
+export function parseGenieSongDetailDuration(html: string): number | undefined {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  for (const li of Array.from(doc.querySelectorAll('.info-data li'))) {
+    const label = li.querySelector('img[alt]')?.getAttribute('alt') ?? li.querySelector('.attr')?.textContent
+    if (clean(label).includes('재생시간')) {
+      const sec = parseGenieDurationSeconds(li.querySelector('.value')?.textContent)
+      if (sec !== undefined) return sec
+    }
+  }
+  return undefined
+}
+
+/**
+ * 선택적(옵트인) 재생시간 보강: 지니 곡 상세 페이지(/detail/songInfo?xgnm=)에서 재생시간(초)을 읽는다.
+ * extractAllFromGenie() 기본 추출에서는 rate-limit 보호를 위해 호출하지 않는다.
+ */
+export async function fetchGenieSongDuration(songId: string): Promise<number | undefined> {
+  try {
+    const html = await fetchText(`/detail/songInfo?xgnm=${encodeURIComponent(songId)}`)
+    return parseGenieSongDetailDuration(html)
+  } catch {
+    return undefined
+  }
+}
+
 /** 첫 페이지부터 빈 페이지가 나올 때까지 읽는다. 같은 페이지가 반복되면 멈춘다. */
 async function readPages<T>(path: (page: number) => string, parse: (html: string) => T[], id: (item: T) => string, first?: string): Promise<T[]> {
   const all: T[] = []
@@ -82,16 +119,31 @@ async function readPages<T>(path: (page: number) => string, parse: (html: string
   throw new Error('PLAYLIST_TOO_LARGE')
 }
 
-export async function extractAllFromGenie(): Promise<ExtractResult> {
+async function fetchPlaylistRefs() {
   const first = await fetchText('/myMusic/myMusicPlayList')
   if (!isGenieLoggedIn(first)) throw new Error('NOT_LOGGED_IN')
-  const refs = await readPages((page) => `/myMusic/myMusicPlayList?pg=${page}`, parseGeniePlaylists, (ref) => ref.seq, first)
+  return readPages((page) => `/myMusic/myMusicPlayList?pg=${page}`, parseGeniePlaylists, (ref) => ref.seq, first)
+}
+
+export async function extractAllFromGenie(read?: PlaylistRead): Promise<ExtractResult> {
+  const refs = read?.type === 'songs'
+    ? read.playlists.map(({ seq, title, pendingSongs }) => ({ seq, title, songCount: pendingSongs?.expectedCount }))
+    : await fetchPlaylistRefs()
   if (refs.length === 0) throw new Error('PLAYLIST_LIST_EMPTY')
+  const extractedAt = new Date().toISOString()
+  if (read?.type === 'list') {
+    return {
+      extractedAt,
+      playlists: refs.map(({ seq, title, songCount }) => ({
+        seq, title, songCount: 0, songs: [], pendingSongs: { expectedCount: songCount }, platform: 'GENIE',
+      })),
+    }
+  }
   const playlists: Playlist[] = []
   for (const ref of refs) {
-    const songs = await readPages((page) => `/myMusic/myfolder?mxnm=${ref.seq}&pg=${page}`, parseGenieSongs, (song) => song.songId)
+    const songs = await readPages((page) => `/myMusic/myfolder?mxnm=${encodeURIComponent(ref.seq)}&pg=${page}`, parseGenieSongs, (song) => song.songId)
     if (ref.songCount !== undefined && songs.length !== ref.songCount) throw new Error('SONG_COUNT_MISMATCH')
     playlists.push({ seq: ref.seq, title: ref.title, songCount: songs.length, songs: songs.map((song, index) => ({ ...song, trackNo: index + 1 })), platform: 'GENIE' })
   }
-  return { playlists, extractedAt: new Date().toISOString() }
+  return { playlists, extractedAt }
 }
