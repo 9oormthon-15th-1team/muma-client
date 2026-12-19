@@ -245,13 +245,42 @@ describe('곡을 나중에 가져오기', () => {
   return { sendMessage, set }
  }
 
- it('선택 화면에서 곡을 요청하지 않고 곡 찾기를 누르면 선택한 목록만 불러온다', async () => {
+ it('펼치지 않아도 백그라운드가 읽은 곡을 합쳐 보여 주고, 고른 목록을 다 읽을 때까지 곡 찾기를 막는다', async () => {
+  const { sendMessage } = stubDraft()
+  sendMessage.mockResolvedValue({ importing: false, loadingSongs: true } as never)
+  await act(async () => { root.render(<App />) })
+  expect(button('곡 불러오는 중 0/2').disabled).toBe(true)
+  expect(sendMessage.mock.calls).toEqual([[{ type: 'MUMA_IMPORT_STATUS' }]])
+  const songs = (playlists: object[], done: boolean) => act(async () =>
+   onChanged.addListener.mock.lastCall![0]({ muma_songs_v2: { newValue: { extractedAt: 'new', playlists, done } } }))
+  // 고르지 않은 목록은 아직 읽는 중이어도 곡을 찾을 수 있다.
+  await songs([loaded], false)
+  expect(element.textContent).toContain('1곡 선택됨')
+  expect(button('곡 찾기').disabled).toBe(false)
+  await songs([loaded, { ...loaded, seq: '2', title: other.title }], true)
+  expect(element.textContent).not.toContain('불러오는 중')
+  await click('곡 찾기')
+  expect(sendMessage.mock.calls.filter(([m]) => m.type === 'MUMA_PLAYLIST_SONGS')).toHaveLength(0)
+  expect(vi.mocked(createJob).mock.lastCall![1]).toMatchObject({ tracks: [{ playlistId: '1', songId: '9' }] })
+ })
+
+ it('다시 열면 이미 읽은 곡을 보여 주고 남은 목록을 이어서 읽게 한다', async () => {
+  const { sendMessage } = stubDraft()
+  const get = vi.mocked(chrome.storage.local.get as unknown as () => Promise<object>)
+  const saved = await get()
+  get.mockResolvedValue({ ...saved, muma_songs_v2: { extractedAt: 'new', playlists: [loaded], done: false } })
+  await act(async () => { root.render(<App />) })
+  expect(element.textContent).toContain('1곡 선택됨')
+  expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_SONGS_RESUME' })
+ })
+
+ it('읽지 못한 목록이 있으면 곡 찾기를 누를 때 선택한 목록만 불러온다', async () => {
   const { sendMessage } = stubDraft()
   await act(async () => { root.render(<App />) })
   expect(element.textContent).toContain('첫 목록')
   expect(element.textContent).toContain('다른 목록')
   expect(element.textContent).toContain('곡 수 확인 전')
-  expect(sendMessage.mock.calls).toEqual([[{ type: 'MUMA_IMPORT_STATUS' }]])
+  expect(sendMessage.mock.calls).toEqual([[{ type: 'MUMA_IMPORT_STATUS' }], [{ type: 'MUMA_SONGS_RESUME' }]])
   await click('곡 찾기')
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_PLAYLIST_SONGS', platform: 'MELON', playlists: [pending] })
   expect(createJob).toHaveBeenCalledWith('/matches', { tracks: [

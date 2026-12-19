@@ -9,6 +9,8 @@ interface SelectScreenProps {
   selectedSongs: Set<string>
   canProceed: boolean
   busy?: boolean
+  /** 남은 목록의 곡을 자동으로 읽는 중 */
+  loadingSongs?: boolean
   onLoadSongs?: (playlist: Playlist) => void
   /** 다음 단계 버튼의 문구 */
   nextLabel?: string
@@ -25,6 +27,7 @@ function PlaylistCard({
   expanded,
   selectedSongs,
   busy,
+  loadingSongs,
   onLoadSongs,
   onExpand,
   onToggleSong,
@@ -35,6 +38,7 @@ function PlaylistCard({
   expanded: boolean
   selectedSongs: Set<string>
   busy: boolean
+  loadingSongs: boolean
   onLoadSongs?: () => void
   onExpand: () => void
   onToggleSong: (songId: string) => void
@@ -56,13 +60,13 @@ function PlaylistCard({
           </button>
           <div className="flex flex-col gap-[var(--spacing-4)]">
             <span className="text-body-small-bold text-[var(--color-text-inverse)]">{playlist.title}</span>
-            <span className="text-caption text-[var(--color-text-inverse)]">{songCount === undefined ? '곡 수 확인 전' : `${songCount}곡`}</span>
+            <span className="text-caption text-[var(--color-text-inverse)]">{songCount === undefined ? (loadingSongs ? '곡을 불러오는 중' : '곡 수 확인 전') : `${songCount}곡`}</span>
           </div>
         </div>
         <IconArrow expanded={expanded} disabled={busy} label={`${playlist.title} 곡 목록 ${expanded ? '접기' : '펼치기'}`} onClick={onExpand} />
       </div>
       {expanded && playlist.pendingSongs && (
-        busy
+        busy || loadingSongs
           ? <p role="status" className="m-0 text-body-small text-[var(--color-text-inverse)]">곡을 불러오는 중이에요</p>
           : <PrimaryButton variant="outline" onClick={onLoadSongs}>곡 다시 불러오기</PrimaryButton>
       )}
@@ -97,6 +101,7 @@ export function SelectScreen({
   selectedSongs,
   canProceed,
   busy = false,
+  loadingSongs = false,
   onLoadSongs,
   nextLabel,
   onToggleAllPlaylists,
@@ -125,7 +130,7 @@ export function SelectScreen({
   function toggleExpand(playlist: Playlist) {
     const opening = expandedSeq !== playlist.seq
     setExpandedSeq(opening ? playlist.seq : null)
-    if (opening && playlist.pendingSongs) onLoadSongs?.(playlist)
+    if (opening && playlist.pendingSongs && !loadingSongs) onLoadSongs?.(playlist)
   }
 
   return (
@@ -134,7 +139,7 @@ export function SelectScreen({
 
       <div className="flex shrink-0 gap-[var(--spacing-16)]">
         <StatCard label="총 플레이리스트" value={`${playlists.length}개`} />
-        <StatCard label="총 수록곡" value={totalSongs === undefined ? '확인 전' : `${totalSongs}곡`} />
+        <StatCard label="총 수록곡" value={totalSongs === undefined ? (loadingSongs ? '확인 중' : '확인 전') : `${totalSongs}곡`} />
       </div>
 
       <div className="flex flex-col gap-[var(--spacing-16)]">
@@ -153,6 +158,7 @@ export function SelectScreen({
             expanded={expandedSeq === pl.seq}
             selectedSongs={selectedSongs}
             busy={busy}
+            loadingSongs={loadingSongs}
             onExpand={() => toggleExpand(pl)}
             onLoadSongs={() => onLoadSongs?.(pl)}
             onToggleSong={(songId) => onToggleSong(pl.seq, songId)}

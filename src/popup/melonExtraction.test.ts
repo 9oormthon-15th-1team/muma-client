@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ExtractResult } from '../lib/types'
-import { extractFromMelon, openMelonLogin, openMyMusicPlaylists } from './melonExtraction'
+import { extractEachFromMelon, extractFromMelon, openMelonLogin, openMyMusicPlaylists } from './melonExtraction'
 
 const tabsCreate = vi.fn()
 const tabsSendMessage = vi.fn()
@@ -110,6 +110,32 @@ describe('extractFromMelon', () => {
     expect(outcome).toEqual({ ok: false, code: 'TAB_OPEN_FAILED', message: 'No current window' })
     expect(tabsSendMessage).not.toHaveBeenCalled()
     expect(tabsRemove).not.toHaveBeenCalled()
+  })
+})
+
+describe('extractEachFromMelon', () => {
+  const pending = (seq: string) => ({ seq, title: seq, songCount: 0, songs: [], pendingSongs: {} })
+  const stubTab = (sendMessage: ReturnType<typeof vi.fn>) => {
+    const tabs = { create: vi.fn(async () => ({ id: 7 })), sendMessage, remove: vi.fn(async () => undefined) }
+    vi.stubGlobal('chrome', { tabs })
+    return tabs
+  }
+
+  it('탭 하나에서 목록을 하나씩 읽고 실패한 목록은 건너뛴다', async () => {
+    const tabs = stubTab(vi.fn(async (_id: number, { read }: { read: { playlists: { seq: string }[] } }) => read.playlists[0].seq === '2'
+      ? { ok: false, error: 'SONG_COUNT_MISMATCH' } : { ok: true, result: { extractedAt: '', playlists: [{ ...read.playlists[0], songCount: 1 }] } }))
+    const read: (string | undefined)[] = []
+    await extractEachFromMelon('1', [pending('1'), pending('2'), pending('3')], async (p) => { read.push(p?.seq); return true })
+    expect(read).toEqual(['1', undefined, '3'])
+    expect(tabs.create).toHaveBeenCalledOnce()
+    expect(tabs.remove.mock.calls).toEqual([[7]])
+  })
+
+  it('멈추라고 하면 남은 목록을 읽지 않고 탭을 닫는다', async () => {
+    const tabs = stubTab(vi.fn(async () => ({ ok: true, result: { extractedAt: '', playlists: [] } })))
+    await extractEachFromMelon('1', [pending('1'), pending('2')], async () => false)
+    expect(tabs.sendMessage).toHaveBeenCalledOnce()
+    expect(tabs.remove).toHaveBeenCalledOnce()
   })
 })
 
