@@ -212,6 +212,8 @@ export async function fetchPlaylistSongs(seq: string) {
 }
 
 export async function extractAll(memberKey?: string, read?: PlaylistRead): Promise<ExtractResult> {
+  // 쿠키가 남아 있어도 세션이 만료됐으면 목록 탭이 로그인 사이트로 이동한다. 그곳에는 목록 주소가 없어 요청하면 404가 된다.
+  if (location.hostname === LOGIN_HOST) throw new Error('NOT_LOGGED_IN')
   const refs = read?.type === 'songs' ? read.playlists : parsePlaylistSeqs(await fetchPlaylistListHtml(memberKey))
   if (refs.length === 0) {
     throw new Error('PLAYLIST_IDS_NOT_FOUND')

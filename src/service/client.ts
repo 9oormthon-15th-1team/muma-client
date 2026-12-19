@@ -8,11 +8,15 @@ const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 /** 검색이 끝나면 이어서 이전할 작업. retried는 검색에 실패한 곡을 이미 한 번 다시 찾았다는 뜻이다 */
 export interface Move { matchId: string; retried?: boolean }
 export const isRunning = (job?: Job) => !!job && ['QUEUED', 'RUNNING'].includes(job.status)
+/** 사용자가 고르지 않은 곡에 적용할 선택. 서버가 고른 곡을 옮기고, 고르지 못한 곡은 빈 문자열로 제외한다 */
+export const defaultChoice = (item: Item) => item.videoId ?? ''
 // 서버가 고른 곡을 그대로 옮기고, 고르지 못한 곡은 제외한다.
 export const selectionsOf = (job: Job) => job.data.items.map((i) => ({ key: itemKey(i.source), videoId: i.videoId ?? null, skip: !i.videoId }))
 /** 서버의 곡 키와 같아야 한다. 멜론은 예전 키를 그대로 쓰고, 다른 서비스는 앞에 서비스를 붙인다 */
 export const platformPrefix = (platform?: SourcePlatform) => (platform && platform !== 'MELON' ? `${platform}:` : '')
 export const itemKey = (s: Source) => `${platformPrefix(s.platform)}${s.playlistId}:${s.position}:${s.songId ?? s.melonSongId}`
+/** 목록과 위치가 달라도 같은 곡이면 같은 값 */
+export const songKey = (s: Source) => `${platformPrefix(s.platform)}${s.songId ?? s.melonSongId}`
 export class ApiError extends Error { constructor(public status: number, code: string) { super(code) } }
 export async function api<T>(path: string, method = 'GET', body?: unknown, requestKey?: string): Promise<T> {
   const saved = await chrome.storage.local.get('muma_session_v2')
