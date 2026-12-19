@@ -15,13 +15,13 @@ async function readMelon(read: PlaylistRead): Promise<ExtractResult> {
   const direct = await chrome.cookies.get({ url: 'https://www.melon.com', name: 'keyCookie' })
   const mlcp = await chrome.cookies.get({ url: 'https://www.melon.com', name: 'MLCP' })
   const member = direct?.value && /^\d+$/.test(direct.value) ? direct.value : memberKeyFromMlcp(mlcp?.value)
-  if (!member) {
+  const outcome = member ? await extractFromMelon(member, read) : { ok: false as const, code: 'NOT_LOGGED_IN' as const }
+  if (outcome.ok) return outcome.result
+  if (outcome.code === 'NOT_LOGGED_IN') {
     await openMelonLogin()
     throw new Error('멜론 로그인 후 다시 가져오기를 눌러 주세요.')
   }
-  const outcome = await extractFromMelon(member, read)
-  if (!outcome.ok) throw new Error(outcome.code === 'NOT_LOGGED_IN' ? '멜론 로그인이 만료되었습니다.' : `목록을 가져오지 못했습니다: ${outcome.code}`)
-  return outcome.result
+  throw new Error(`목록을 가져오지 못했습니다: ${outcome.code}`)
 }
 
 async function readGenie(read: PlaylistRead): Promise<ExtractResult> {

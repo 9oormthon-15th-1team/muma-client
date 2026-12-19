@@ -41,9 +41,18 @@ describe('플레이리스트 가져오기', () => {
   })
 
   it('가져오지 못하면 이유를 남기고 진행 상태를 끝낸다', async () => {
+    vi.mocked(extractFromMelon).mockResolvedValue({ ok: false, code: 'PAGE_LOAD_FAILED' })
+    await importPlaylists('MELON')
+    expect(openMelonLogin).not.toHaveBeenCalled()
+    expect(saved.muma_notice_v2).toBe('목록을 가져오지 못했습니다: PAGE_LOAD_FAILED')
+    expect(isImporting()).toBe(false)
+  })
+
+  it('쿠키는 있지만 멜론 로그인이 만료됐으면 로그인 화면을 연다', async () => {
     vi.mocked(extractFromMelon).mockResolvedValue({ ok: false, code: 'NOT_LOGGED_IN' })
     await importPlaylists('MELON')
-    expect(saved.muma_notice_v2).toBe('멜론 로그인이 만료되었습니다.')
+    expect(openMelonLogin).toHaveBeenCalledOnce()
+    expect(saved.muma_notice_v2).toBe('멜론 로그인 후 다시 가져오기를 눌러 주세요.')
     expect(isImporting()).toBe(false)
   })
 

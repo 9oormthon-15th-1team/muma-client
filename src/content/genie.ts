@@ -12,7 +12,8 @@ chrome.runtime.onMessage.addListener((msg: { type?: string; read?: PlaylistRead 
     .then((result) => sendResponse({ ok: true, result }))
     .catch((err: unknown) => {
       const message = err instanceof Error ? err.message : String(err)
-      console.error('[muma] EXTRACT_GENIE failed', err)
+      // 로그인하지 않은 것은 사용자에게 안내하는 정상 흐름이므로 확장 프로그램 오류로 남기지 않는다.
+      if (message !== 'NOT_LOGGED_IN') console.error('[muma] EXTRACT_GENIE failed', err)
       sendResponse({ ok: false, error: message })
     })
   return true // 비동기 응답을 위해 채널 유지
