@@ -30,7 +30,7 @@ function ChoiceRow({ title, detail, selected, recommended, onSelect }: {
       <span className="flex min-w-0 flex-col">
         <span className="flex items-start gap-[var(--spacing-8)]">
           <span className="min-w-0 break-words text-body-small-bold text-[var(--color-text-inverse)]">{title}</span>
-          {recommended && <span className="shrink-0 glass rounded-[var(--radius-full)] border border-[rgba(255,111,33,0.5)] bg-[rgba(255,111,33,0.2)] px-[var(--spacing-8)] text-caption text-[var(--color-brand-secondary)]">추천</span>}
+          {recommended && <span className="shrink-0 rounded-[var(--radius-full)] bg-[rgba(255,111,33,0.2)] px-[var(--spacing-8)] text-caption text-[var(--color-brand-secondary)]">추천</span>}
         </span>
         <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{detail}</span>
       </span>
