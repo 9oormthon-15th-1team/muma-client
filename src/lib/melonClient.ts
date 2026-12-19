@@ -190,7 +190,8 @@ export async function fetchPlaylistSongs(seq: string) {
 
 
   const seen = new Set([songs.map(s => `${s.trackNo}:${s.songId}`).join('|')])
-  for (let startIndex = 51; ; startIndex += 50) {
+  // 적힌 곡 수만큼 읽었으면 빈 페이지를 확인하지 않는다. 곡 수를 모르면 빈 페이지가 나올 때까지 읽는다.
+  for (let startIndex = 51; songs.length !== expected; startIndex += 50) {
     if (startIndex > 10001) throw new Error('PLAYLIST_TOO_LARGE')
     const html = await fetchPagedSongListHtml(seq, startIndex)
     const pageSongs = parseSongList(html)

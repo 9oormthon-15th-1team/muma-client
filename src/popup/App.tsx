@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type Job } from '../service/client'
-import { pendingPlaylistKey, songKeys, songSelectionKey } from '../lib/playlistPreview'
+import { needsSongs, pendingPlaylistKey, songKeys, songSelectionKey, withSongs, withSongSelection, type LoadedSongs } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
 import type { ExtractResult, Playlist, SourcePlatform } from '../lib/types'
 import { MainScreen } from './screens/MainScreen'
@@ -35,7 +35,15 @@ const messages: Record<string, string> = {
   RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
   UNAUTHORIZED: '로그인이 만료됐어요. 다시 로그인해 주세요.',
   RECONNECT_REQUIRED: 'Google 연결이 끊겼어요. 옮기기를 다시 눌러 주세요.',
-  CHANNEL_MISMATCH: '이전을 시작할 때 사용한 YouTube 채널로 연결해 주세요.',
+  YOUTUBE_PERMISSION_REQUIRED: 'YouTube 권한이 빠졌어요. 옮기려면 Google 화면에서 YouTube 계정 관리 항목을 체크해 주세요.',
+  YOUTUBE_CHANNEL_REQUIRED: '이 Google 계정에는 YouTube 채널이 없어요. YouTube에서 채널을 만든 뒤 다시 연결해 주세요.',
+  YOUTUBE_CONNECT_FAILED: 'YouTube를 확인하지 못했어요. 옮길 때 한 번 더 연결해 주세요.',
+  QUOTA_PAUSED: '오늘의 이전 한도에 도달했어요. 내일 다시 시도해 주세요.',
+  GOOGLE_ACCOUNT_MISMATCH: '로그인한 계정과 다른 Google 계정이에요. 같은 계정으로 연결해 주세요.',
+  GOOGLE_AUTH_CANCELLED: 'Google 연결을 취소했어요. 다시 시도해 주세요.',
+  GOOGLE_AUTH_FAILED: 'Google 연결에 실패했어요. 다시 시도해 주세요.',
+  INVALID_OAUTH_STATE: '연결 시간이 지났어요. 다시 시도해 주세요.',
+  CHANNEL_MISMATCH:'이전을 시작할 때 사용한 YouTube 채널로 연결해 주세요.',
   NO_TRACKS_SELECTED: 'YouTube Music에서 옮길 수 있는 곡을 찾지 못했어요.',
   'The user did not approve access.': 'Google 연결 창이 닫혀 연결하지 못했어요. 다시 시도해 주세요.',
 }
@@ -62,6 +70,8 @@ export function App() {
   const [view, setView] = useState<View>('flow')
   const [extracted, setExtracted] = useState<ExtractResult>()
   const [selected, setSelected] = useState<Selection>({})
+  // 백그라운드가 모든 목록의 곡을 이어서 읽는 중인지
+  const [loadingSongs, setLoadingSongs] = useState(false)
   const [job, setJob] = useState<Job>()
   // 검색이 끝나면 백그라운드가 이어서 이전할 검색 작업
   const [movingId, setMovingId] = useState<string>()
@@ -104,7 +114,7 @@ export function App() {
       return
     }
     const pending = await recoverPending()
-    const saved = await chrome.storage.local.get(['muma_active_v2', 'muma_draft_v2', 'muma_move_v2'])
+    const saved = await chrome.storage.local.get(['muma_active_v2', 'muma_draft_v2', 'muma_move_v2', 'muma_songs_v2'])
     setMovingId(saved.muma_move_v2?.matchId)
     if (pending) {
       setJob(pending)
@@ -112,8 +122,15 @@ export function App() {
     }
     if (saved.muma_active_v2) setJob(await api<Job>(jobPath(saved.muma_active_v2.kind, saved.muma_active_v2.id)))
     if (saved.muma_draft_v2) {
-      setExtracted(saved.muma_draft_v2.extracted)
-      setSelected(saved.muma_draft_v2.selected)
+      const { extracted, selected }: Draft = saved.muma_draft_v2
+      const songs: LoadedSongs | undefined = saved.muma_songs_v2
+      const loaded = songs?.extractedAt === extracted.extractedAt ? songs.playlists : []
+      const playlists = withSongs(extracted.playlists, loaded)
+      setExtracted({ ...extracted, playlists })
+      setSelected(withSongSelection(selected, loaded))
+      setLoadingSongs(Boolean(status?.loadingSongs))
+      // 읽다가 끊겼거나 읽지 못한 목록이 있으면 이어서 읽는다.
+      if (!status?.loadingSongs && playlists.some(needsSongs)) void chrome.runtime.sendMessage({ type: 'MUMA_SONGS_RESUME' })
     }
   }
 
@@ -135,6 +152,13 @@ export function App() {
         setJob(undefined)
         setView('flow')
         setExtracting(false)
+      }
+      const songs: LoadedSongs | undefined = changes.muma_songs_v2?.newValue
+      if (songs) {
+        setLoadingSongs(!songs.done)
+        setExtracted((previous) => previous?.extractedAt === songs.extractedAt
+          ? { ...previous, playlists: withSongs(previous.playlists, songs.playlists) } : previous)
+        setSelected((previous) => withSongSelection(previous, songs.playlists))
       }
       const notice = changes.muma_notice_v2?.newValue
       if (notice) {
@@ -206,17 +230,10 @@ export function App() {
         type: 'MUMA_PLAYLIST_SONGS', platform: pending[0].platform ?? 'MELON', playlists: pending,
       })
     if (!response?.ok) throw new Error(response?.error ?? '곡을 불러오지 못했어요. 다시 시도해 주세요.')
-    const loaded = new Map(response.playlists.map((playlist) => [playlist.seq, playlist]))
-    const nextSelected = { ...draft.selected }
-    const playlists = draft.extracted.playlists.map((playlist) => {
-      const full = loaded.get(playlist.seq)
-      if (!full) return playlist
-      const key = pendingPlaylistKey(playlist)
-      for (const song of songKeys(full)) nextSelected[song.key] = Boolean(nextSelected[key])
-      delete nextSelected[key]
-      return full
-    })
-    const next = { extracted: { ...draft.extracted, playlists }, selected: nextSelected }
+    const next = {
+      extracted: { ...draft.extracted, playlists: withSongs(draft.extracted.playlists, response.playlists) },
+      selected: withSongSelection(draft.selected, response.playlists),
+    }
     await chrome.storage.local.set({ muma_draft_v2: next })
     setExtracted(next.extracted)
     setSelected(next.selected)
@@ -248,7 +265,7 @@ export function App() {
     setReviewed([])
     setJob(await createJob('/matches', { tracks }))
     setExtracted(undefined)
-    await chrome.storage.local.remove('muma_draft_v2')
+    await chrome.storage.local.remove(['muma_draft_v2', 'muma_songs_v2'])
   }
 
   const transfer = async () => {
@@ -299,13 +316,17 @@ export function App() {
     const chosenSongs = new Set(playlists.flatMap((p) => songKeys(p).filter(({ key }) => selected[key]).map(({ songId }) => songSelectionKey(p.seq, songId))))
     const chosenPlaylists = new Set(playlists.filter((p) => selectionKeys(p).some((key) => selected[key])).map((p) => p.seq))
     const mark = (keys: string[], value: boolean) => select({ ...selected, ...Object.fromEntries(keys.map((key) => [key, value])) })
+    // 고른 목록의 곡을 아직 읽는 중이면 기다린다.
+    const waiting = loadingSongs && playlists.some((p) => needsSongs(p) && selected[pendingPlaylistKey(p)])
+    const ready = playlists.filter((p) => !needsSongs(p)).length
     return (
       <SelectScreen
         playlists={playlists}
         selectedPlaylists={chosenPlaylists}
         selectedSongs={chosenSongs}
-        canProceed={!busy && chosenPlaylists.size > 0}
+        canProceed={!busy && !waiting && chosenPlaylists.size > 0}
         busy={busy}
+        loadingSongs={loadingSongs}
         onLoadSongs={(playlist) => void run(async () => { await loadSongs({ extracted: result, selected }, [playlist]) })}
         onToggleAllPlaylists={() => mark(playlists.flatMap(selectionKeys), playlists.some((p) => (p.pendingSongs ? p.pendingSongs.expectedCount !== 0 : p.songs.length > 0) && !chosenPlaylists.has(p.seq)))}
         onToggleSong={(seq, songId) => {
@@ -317,7 +338,7 @@ export function App() {
           mark(keys, !keys.every((key) => selected[key]))
         }}
         onBack={() => { if (!running.current) goHome() }}
-        nextLabel={busy ? '준비 중…' : '곡 찾기'}
+        nextLabel={busy ? '준비 중…' : waiting ? `곡 불러오는 중 ${ready}/${playlists.length}` : '곡 찾기'}
         onNext={() => void run(search)}
       />
     )

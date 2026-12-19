@@ -1,5 +1,5 @@
-import { api, createJob, type AfterConnect, type Job } from '../service/client'
-import { importPlaylists, isImporting, loadPlaylistSongs } from './playlistImport'
+import { api, ApiError, createJob, type AfterConnect, type Job } from '../service/client'
+import { importPlaylists, isImporting, isLoadingSongs, loadAllSongs, loadPlaylistSongs } from './playlistImport'
 import { finishMove } from './move'
 
 const base = import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '')
@@ -14,7 +14,8 @@ chrome.runtime.onInstalled.addListener(() => { void initialize() })
 void finishMove()
 chrome.runtime.onStartup.addListener(() => { void finishMove() })
 
-async function connectGoogle(purpose: 'login' | 'youtube') {
+/** 연결하고, 로그인은 됐지만 YouTube 권한을 받지 못했으면 그 이유를 돌려준다. */
+async function connectGoogle(purpose: 'login' | 'youtube'): Promise<string | null> {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const encode = (v: Uint8Array) => btoa(String.fromCharCode(...v)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   const verifier = encode(bytes)
@@ -30,6 +31,8 @@ async function connectGoogle(purpose: 'login' | 'youtube') {
   if (!redirect?.startsWith(chrome.identity.getRedirectURL('muma'))) throw new Error('Google 연결이 취소되었습니다.')
   const result = new URL(redirect)
   if (result.searchParams.get('state') !== state) throw new Error('인증 응답을 확인할 수 없습니다.')
+  const refused = result.searchParams.get('error')
+  if (refused) throw new Error(refused)
   const exchange = await fetch(`${base}/api/v1/auth/google/exchange`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code: result.searchParams.get('code'), verifier }),
@@ -37,9 +40,18 @@ async function connectGoogle(purpose: 'login' | 'youtube') {
   if (!exchange.ok) throw new Error('로그인을 완료하지 못했습니다.')
   const { token } = await exchange.json() as { token: string }
   await chrome.storage.local.set({ [key]: token })
+  return result.searchParams.get('youtube')
 }
 
-const isConnected = () => api<{ youtubeConnected: boolean }>('/me').then((me) => me.youtubeConnected, () => false)
+// 로그인이 만료된 때만 다시 로그인하게 한다. 서버에 잠시 닿지 못한 것을 로그인 문제로 보면 이미 로그인한 사람에게 인증 창이 뜬다.
+async function connection(): Promise<'connected' | 'youtube' | 'login'> {
+  try {
+    return (await api<{ youtubeConnected: boolean }>('/me')).youtubeConnected ? 'connected' : 'youtube'
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return 'login'
+    throw e instanceof ApiError ? e : new Error('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.')
+  }
+}
 
 async function continueAfterConnect(next: AfterConnect): Promise<Job> {
   if (next.type === 'move') {
@@ -55,16 +67,29 @@ async function continueAfterConnect(next: AfterConnect): Promise<Job> {
 
 // 인증 창이 열리면 팝업이 닫힌다. 팝업의 코드는 거기서 멈추므로 연결 뒤의 작업까지 여기서 마치고 팝업을 다시 연다.
 async function connectAndContinue(purpose: 'login' | 'youtube', next?: AfterConnect): Promise<{ ok: boolean; job?: Job; error?: string }> {
-  if (next && await isConnected()) return { ok: true, job: await continueAfterConnect(next) }
-  await connectGoogle(purpose)
-  return { ok: true, job: next && await continueAfterConnect(next) }
+  if (!next) {
+    const missing = await connectGoogle(purpose)
+    // 로그인은 됐으므로 실패로 보지 않고, 옮기기 전에 알 수 있게 안내만 남긴다.
+    if (missing) await chrome.storage.local.set({ muma_notice_v2: missing })
+    return { ok: true }
+  }
+  const state = await connection()
+  if (state !== 'connected') {
+    const missing = await connectGoogle(state)
+    if (missing) throw new Error(missing)
+  }
+  return { ok: true, job: await continueAfterConnect(next) }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || sender.tab || !sender.url?.startsWith(chrome.runtime.getURL(''))) return
   if (message.type === 'MUMA_IMPORT_START') void importPlaylists(message.platform === 'GENIE' ? 'GENIE' : 'MELON')
   if (message.type === 'MUMA_IMPORT_START' || message.type === 'MUMA_IMPORT_STATUS') {
-    respond({ importing: isImporting() })
+    respond({ importing: isImporting(), loadingSongs: isLoadingSongs() })
+    return
+  }
+  if (message.type === 'MUMA_SONGS_RESUME') {
+    void loadAllSongs()
     return
   }
   if (message.type === 'MUMA_PLAYLIST_SONGS') {
