@@ -1,72 +1,50 @@
 # AGENTS.md
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+멜론·지니 플레이리스트를 YouTube Music으로 옮기는 Chrome 확장 프로그램(Manifest V3)이다. 곡 검색과 이전은 `muma-backend` API가 처리한다.
 
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+이 저장소는 공개되어 있다. 비밀값, 내부 서버 주소, 개인 플레이리스트 자료를 커밋하지 않는다.
 
-## 1. Think Before Coding
+## 빌드와 테스트
 
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
+Node.js 20(`.nvmrc`)과 pnpm 10을 쓴다. `VITE_API_BASE_URL`이 없으면 개발 서버와 빌드가 실패하므로 `.env`에 먼저 설정한다.
 
-Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
-
-## 2. Simplicity First
-
-**Minimum code that solves the problem. Nothing speculative.**
-
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
-
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
-
-## 3. Surgical Changes
-
-**Touch only what you must. Clean up only your own mess.**
-
-When editing existing code:
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
-
-When your changes create orphans:
-- Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
-
-The test: Every changed line should trace directly to the user's request.
-
-## 4. Goal-Driven Execution
-
-**Define success criteria. Loop until verified.**
-
-Transform tasks into verifiable goals:
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
-
-For multi-step tasks, state a brief plan:
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
+```bash
+pnpm install --frozen-lockfile
+pnpm dev                 # 개발 서버
+pnpm typecheck           # 타입 검사
+pnpm test                # 전체 테스트
+pnpm vitest run <파일>   # 파일 하나만 테스트
+VITE_API_BASE_URL=https://api.muma.page pnpm build   # 운영 API로 빌드
 ```
 
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+작업을 마치기 전에 CI와 같은 순서로 `pnpm typecheck`, `pnpm test`, `pnpm build`를 실행한다.
 
----
+## 코드 구조
 
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+| 위치 | 역할 |
+|---|---|
+| `manifest.config.ts` | 권한, 콘텐츠 스크립트, API 호스트 설정. 버전은 `package.json`에서 읽는다 |
+| `src/popup/` | 팝업 화면. `App.tsx`가 화면 전환과 작업 상태를 관리하고 화면별 컴포넌트는 `screens/`에 있다 |
+| `src/background/` | 서비스 워커. Google 로그인, 플레이리스트 가져오기(`playlistImport.ts`), 팝업이 닫힌 뒤의 이전 접수(`move.ts`)를 처리한다 |
+| `src/content/` | 멜론·지니 페이지에서 플레이리스트를 읽는 콘텐츠 스크립트 |
+| `src/lib/` | 멜론·지니 요청과 파싱, 약관 동의, 공용 타입 |
+| `src/service/client.ts` | 현재 `muma-backend` API 클라이언트 |
+| `src/components/ui/` | 공용 UI 컴포넌트 |
+| `src/legacy/` | 보존용 Spotify·YouTube 인증 코드. 현재 실행 경로에서 쓰지 않으며 삭제하지 않는다 |
 
----
+테스트는 대상 파일 옆에 `*.test.ts(x)`로 둔다.
 
-# 프로젝트 지침 (Project-specific)
+## 브랜치와 배포
+
+```
+feat/<작업 이름> → develop → main
+```
+
+1. `develop`에서 `feat/<작업 이름>` 브랜치를 만든다. 성격에 따라 `fix/`, `docs/`, `refactor/`, `chore/`도 쓴다.
+2. `develop`을 대상으로 PR을 만들고 CI가 통과하면 병합한다. `develop`과 `main`에 직접 푸시하지 않는다.
+3. 출시할 변경이 모이면 `develop` → `main` PR을 만든다. `main` 병합은 사용자가 요청할 때만 한다.
+
+**확장은 `main`에 병합해도 자동 배포되지 않는다.** `package.json`의 `version`을 올리고 `VITE_API_BASE_URL=https://api.muma.page pnpm zip`으로 만든 `muma-client.zip`을 Chrome 웹 스토어에 직접 올려 심사를 받는다. 반면 `muma-backend`와 `muma-web`은 `main`에 병합하면 운영에 자동 배포된다.
 
 ## 커밋 컨벤션 (Conventional Commits)
 
