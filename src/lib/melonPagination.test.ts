@@ -14,6 +14,12 @@ it('collects over fifty tracks and preserves repeated songs as separate occurren
  expect(songs[51].trackNo).toBe(52)
  expect(songs[0].songId).toBe(songs[51].songId)
 })
+it('does not ask for another page once the declared number of songs is read', async () => {
+ vi.mocked(fetch).mockResolvedValue(response('수록곡 <span class="cnt">(1)</span><tbody></tbody>'))
+ vi.mocked(parseSongList).mockReturnValueOnce([song(1)])
+ expect(await fetchPlaylistSongs('1')).toHaveLength(1)
+ expect(fetch).toHaveBeenCalledTimes(1)
+})
 it('stops repeated pages instead of looping or claiming completion', async () => {
  vi.mocked(fetch).mockResolvedValue(response('<tbody></tbody>'))
  vi.mocked(parseSongList).mockReturnValue([song(1)])

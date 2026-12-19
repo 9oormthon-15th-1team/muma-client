@@ -1,4 +1,4 @@
-import type { ExtractAllResponse, ExtractResult, PlaylistRead } from '../lib/types'
+import type { ExtractAllResponse, ExtractResult, Playlist, PlaylistRead } from '../lib/types'
 
 // 지니 데이터는 지니 도메인(콘텐츠 스크립트)에서만 로그인 쿠키로 읽을 수 있으므로,
 // 백그라운드 탭을 열어 읽고 탭을 닫는다.
@@ -28,14 +28,31 @@ async function requestExtract(tabId: number, read?: PlaylistRead): Promise<Extra
 }
 
 /** 실패하면 오류 코드(NOT_LOGGED_IN, PLAYLIST_LIST_EMPTY 등)를 담아 throw한다. */
-export async function extractFromGenie(read?: PlaylistRead): Promise<ExtractResult> {
+export function extractFromGenie(read?: PlaylistRead): Promise<ExtractResult> {
+  return inGenieTab((extract) => extract(read))
+}
+
+/** 탭 하나에서 목록을 하나씩 읽어 그때마다 알린다. 읽지 못한 목록은 건너뛰며, onRead가 false를 돌려주면 멈춘다. */
+export async function extractEachFromGenie(playlists: Playlist[], onRead: (loaded?: Playlist) => Promise<boolean>): Promise<void> {
+  await inGenieTab(async (extract) => {
+    for (const playlist of playlists) {
+      const loaded = await extract({ type: 'songs', playlists: [playlist] }).then((r) => r.playlists[0], () => undefined)
+      if (!(await onRead(loaded))) break
+    }
+  })
+}
+
+async function inGenieTab<T>(work: (extract: (read?: PlaylistRead) => Promise<ExtractResult>) => Promise<T>): Promise<T> {
   const tab = await chrome.tabs.create({ url: GENIE_PLAYLIST_URL, active: false })
-  if (tab.id == null) throw new Error('TAB_OPEN_FAILED')
+  const id = tab.id
+  if (id == null) throw new Error('TAB_OPEN_FAILED')
   try {
-    const response = await requestExtract(tab.id, read)
-    if (!response.ok) throw new Error(response.error)
-    return response.result
+    return await work(async (read) => {
+      const response = await requestExtract(id, read)
+      if (!response.ok) throw new Error(response.error)
+      return response.result
+    })
   } finally {
-    void chrome.tabs.remove(tab.id).catch(() => {})
+    void chrome.tabs.remove(id).catch(() => {})
   }
 }

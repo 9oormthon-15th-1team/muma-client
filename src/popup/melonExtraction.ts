@@ -1,4 +1,4 @@
-import type { ExtractAllRequest, ExtractAllResponse, ExtractResult, PlaylistRead } from '../lib/types'
+import type { ExtractAllRequest, ExtractAllResponse, ExtractResult, Playlist, PlaylistRead } from '../lib/types'
 
 // 멜론 추출 오케스트레이션: 멜론 데이터는 멜론 도메인(content script)에서만 접근
 // 가능하므로, 백그라운드 탭을 열어 추출하고 탭을 정리하는 과정 전체를 숨긴다.
@@ -64,7 +64,27 @@ async function requestExtract(tabId: number, memberKey: string, read?: PlaylistR
   }
 }
 
-export async function extractFromMelon(memberKey: string, read?: PlaylistRead): Promise<MelonExtractionOutcome> {
+export function extractFromMelon(memberKey: string, read?: PlaylistRead): Promise<MelonExtractionOutcome> {
+  return inMelonTab(memberKey, (extract) => extract(read))
+}
+
+/** 탭 하나에서 목록을 하나씩 읽어 그때마다 알린다. 읽지 못한 목록은 건너뛰며, onRead가 false를 돌려주면 멈춘다. */
+export async function extractEachFromMelon(
+  memberKey: string, playlists: Playlist[], onRead: (loaded?: Playlist) => Promise<boolean>,
+): Promise<void> {
+  await inMelonTab(memberKey, async (extract) => {
+    let outcome: MelonExtractionOutcome = { ok: false, code: 'PLAYLIST_NOT_FOUND' }
+    for (const playlist of playlists) {
+      outcome = await extract({ type: 'songs', playlists: [playlist] })
+      if (!(await onRead(outcome.ok ? outcome.result.playlists[0] : undefined))) break
+    }
+    return outcome
+  })
+}
+
+async function inMelonTab(
+  memberKey: string, work: (extract: (read?: PlaylistRead) => Promise<MelonExtractionOutcome>) => Promise<MelonExtractionOutcome>,
+): Promise<MelonExtractionOutcome> {
   let tabId: number | undefined
   try {
     const created = await chrome.tabs.create({
@@ -79,6 +99,16 @@ export async function extractFromMelon(memberKey: string, read?: PlaylistRead): 
     return { ok: false, code: 'TAB_OPEN_FAILED' }
   }
 
+  const id = tabId
+  try {
+    return await work((read) => extractInTab(id, memberKey, read))
+  } finally {
+    // 추출용으로 연 백그라운드 탭은 정리한다.
+    void chrome.tabs.remove(id).catch(() => {})
+  }
+}
+
+async function extractInTab(tabId: number, memberKey: string, read?: PlaylistRead): Promise<MelonExtractionOutcome> {
   try {
     const res = await requestExtract(tabId, memberKey, read)
     if (res.ok) return { ok: true, result: res.result }
@@ -93,8 +123,5 @@ export async function extractFromMelon(memberKey: string, read?: PlaylistRead): 
       return { ok: false, code: 'PAGE_LOAD_FAILED' }
     }
     return { ok: false, code: 'UNKNOWN', message }
-  } finally {
-    // 추출용으로 연 백그라운드 탭은 정리한다.
-    void chrome.tabs.remove(tabId).catch(() => {})
   }
 }
