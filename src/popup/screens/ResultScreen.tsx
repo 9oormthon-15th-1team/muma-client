@@ -57,7 +57,7 @@ export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: Resul
           className="glass flex shrink-0 items-center gap-[var(--spacing-8)] rounded-[var(--radius-12)] border border-[var(--color-bg-secondary)] bg-[var(--color-glass)] p-[var(--spacing-16)] text-body-md-bold text-[var(--color-text-inverse)] no-underline"
         >
           <img src="/assets/icon-ytmusic.svg" alt="" className="size-5" />
-          <span className="min-w-0 flex-1 truncate">{t.title} 열기</span>
+          <span className="min-w-0 flex-1 break-words">{t.title} 열기</span>
           <IconExternalLink />
         </a>
       ))}
