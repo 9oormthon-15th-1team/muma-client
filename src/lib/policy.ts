@@ -1,5 +1,5 @@
 // 사용자가 동의하는 문서. 내용이 바뀌면 POLICY_VERSION을 올려 다시 동의를 받는다.
-export const POLICY_VERSION = '2026-12-15'
+export const POLICY_VERSION = '2026-12-19'
 export const PRIVACY_URL = 'https://muma.page/privacy'
 export const TERMS_URL = 'https://muma.page/terms'
 // YouTube API 정책상 YouTube 서비스 약관과 Google 개인정보처리방침 링크를 보여야 한다.
