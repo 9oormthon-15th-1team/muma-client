@@ -13,6 +13,8 @@ export const selectionsOf = (job: Job) => job.data.items.map((i) => ({ key: item
 /** 서버의 곡 키와 같아야 한다. 멜론은 예전 키를 그대로 쓰고, 다른 서비스는 앞에 서비스를 붙인다 */
 export const platformPrefix = (platform?: SourcePlatform) => (platform && platform !== 'MELON' ? `${platform}:` : '')
 export const itemKey = (s: Source) => `${platformPrefix(s.platform)}${s.playlistId}:${s.position}:${s.songId ?? s.melonSongId}`
+/** 목록과 위치가 달라도 같은 곡이면 같은 값 */
+export const songKey = (s: Source) => `${platformPrefix(s.platform)}${s.songId ?? s.melonSongId}`
 export class ApiError extends Error { constructor(public status: number, code: string) { super(code) } }
 export async function api<T>(path: string, method = 'GET', body?: unknown, requestKey?: string): Promise<T> {
   const saved = await chrome.storage.local.get('muma_session_v2')

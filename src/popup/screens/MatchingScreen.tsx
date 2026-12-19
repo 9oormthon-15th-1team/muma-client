@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import type { TargetPlatform } from '../../lib/types'
 import { PLATFORM_LABELS } from '../../lib/platform'
 import { ScreenLayout, ScreenHeader, StatCard } from '../../components/ui'
-import { itemKey, type Item } from '../../service/client'
+import { songKey, type Item } from '../../service/client'
 
 interface MatchingScreenProps {
   onBack: () => void
@@ -15,7 +15,6 @@ interface MatchingScreenProps {
   title?: string
   subtitle?: string
   doneLabel?: string
-  notice?: string
   footer?: ReactNode
   /** 지금까지 찾은 곡. 있으면 로딩 그림 대신 최근에 찾은 곡부터 보여 준다 */
   found?: Item[]
@@ -24,22 +23,22 @@ interface MatchingScreenProps {
 const FOUND_LIMIT = 50
 
 function FoundSongs({ items }: { items: Item[] }) {
-  // 서버는 목록 순서로 주므로, 화면에 처음 나타난 순서를 기억해 새로 찾은 곡을 맨 위에 둔다.
+  // 서버는 목록 순서로 주므로, 화면에 처음 나타난 순서를 기억해 새로 찾은 곡을 맨 위에 둔다. 여러 목록에 있는 곡은 한 번만 보여 준다.
   const order = useRef(new Map<string, number>())
-  for (const item of items) {
-    const key = itemKey(item.source)
+  const songs = new Map(items.map((item) => [songKey(item.source), item]))
+  for (const key of songs.keys()) {
     if (!order.current.has(key)) order.current.set(key, order.current.size)
   }
-  const recent = items
-    .map((item) => ({ item, key: itemKey(item.source) }))
+  const recent = [...songs]
+    .map(([key, item]) => ({ item, key }))
     .sort((a, b) => order.current.get(b.key)! - order.current.get(a.key)!)
     .slice(0, FOUND_LIMIT)
   return (
     <ul aria-label="찾은 곡" className="m-0 flex min-h-0 w-full flex-1 list-none flex-col gap-[var(--spacing-8)] overflow-y-auto p-0">
       {recent.map(({ item, key }) => (
         <li key={key} className="flex shrink-0 flex-col rounded-[var(--radius-12)] bg-[var(--color-glass)] px-[var(--spacing-16)] py-[var(--spacing-8)]">
-          <span className="truncate text-body-small-bold text-[var(--color-text-inverse)]">{item.source.title}</span>
-          <span className="truncate text-caption text-[var(--color-text-inverse-2)]">{item.source.artists}</span>
+          <span className="break-words text-body-small-bold text-[var(--color-text-inverse)]">{item.source.title}</span>
+          <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{item.source.artists}</span>
         </li>
       ))}
     </ul>
@@ -84,7 +83,6 @@ export function MatchingScreen({
   title = `${PLATFORM_LABELS[platform]}로 옮기는 중이에요`,
   subtitle = `선택한 플레이리스트와 곡을 ${PLATFORM_LABELS[platform]}에서 매칭하고 있어요.`,
   doneLabel = '매칭 완료',
-  notice = '창을 닫지 말고 잠시만 기다려주세요',
   footer,
   found = [],
 }: MatchingScreenProps) {
@@ -114,9 +112,6 @@ export function MatchingScreen({
 
       {found.length > 0 && <FoundSongs items={found} />}
 
-      <div className="flex h-[var(--size-button-height)] w-full shrink-0 items-center justify-center">
-        <span className="animate-blink loading-dots text-body text-[var(--color-bg-secondary)]">{notice}</span>
-      </div>
       {footer}
     </ScreenLayout>
   )

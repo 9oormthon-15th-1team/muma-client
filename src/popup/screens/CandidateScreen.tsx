@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, itemKey, platformPrefix, type Item, type Job } from '../../service/client'
+import { api, itemKey, platformPrefix, songKey, type Item, type Job } from '../../service/client'
 import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader } from '../../components/ui'
 
 interface CandidateScreenProps {
@@ -28,8 +28,8 @@ function ChoiceRow({ title, detail, selected, onSelect }: {
     >
       <CheckCircle checked={selected} />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-body-small-bold text-[var(--color-text-inverse)]">{title}</span>
-        <span className="truncate text-caption text-[var(--color-text-inverse-2)]">{detail}</span>
+        <span className="break-words text-body-small-bold text-[var(--color-text-inverse)]">{title}</span>
+        <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{detail}</span>
       </span>
     </button>
   )
@@ -48,8 +48,8 @@ function TrackCard({ item, choice, onSelect }: {
   return (
     <div className={`shrink-0 overflow-hidden rounded-[var(--radius-12)] border bg-[var(--color-glass)] ${resolved ? 'border-[var(--color-brand-primary)]' : 'border-[var(--color-bg-secondary)]'}`}>
       <div className={`px-[var(--spacing-16)] py-[var(--spacing-8)] ${resolved ? 'bg-[var(--color-brand-primary)]' : 'bg-[var(--color-bg-secondary)]'}`}>
-        <p className="m-0 truncate text-body-md-bold text-[var(--color-text-inverse)]">{item.source.title}</p>
-        <p className="m-0 truncate text-body-small text-[var(--color-text-inverse)]">{item.source.artists}</p>
+        <p className="m-0 break-words text-body-md-bold text-[var(--color-text-inverse)]">{item.source.title}</p>
+        <p className="m-0 break-words text-body-small text-[var(--color-text-inverse)]">{item.source.artists}</p>
       </div>
       <div className="flex flex-col gap-[var(--spacing-12)] p-[var(--spacing-16)]">
         {item.state === 'NOT_FOUND' && <p className="m-0 text-body-small text-[var(--color-text-warning)]">YouTube Music에서 찾지 못했어요.</p>}
@@ -69,8 +69,12 @@ function TrackCard({ item, choice, onSelect }: {
 }
 
 export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetry, onTransfer }: CandidateScreenProps) {
-  const automatic = items.filter((i) => i.state === 'AUTO_SELECTED')
-  const review = items.filter((i) => i.state !== 'AUTO_SELECTED')
+  // 여러 목록에 있는 같은 곡은 한 번만 확인하고 모든 자리에 같은 선택을 적용한다.
+  const copies = new Map<string, Item[]>()
+  for (const item of items) copies.set(songKey(item.source), [...(copies.get(songKey(item.source)) ?? []), item])
+  const songs = [...copies.values()].map(([first]) => first)
+  const automatic = songs.filter((i) => i.state === 'AUTO_SELECTED')
+  const review = songs.filter((i) => i.state !== 'AUTO_SELECTED')
   const [tab, setTab] = useState<'review' | 'automatic'>(review.length > 0 ? 'review' : 'automatic')
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [previousPlaylists, setPreviousPlaylists] = useState<Set<string>>(() => new Set())
@@ -84,7 +88,7 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
     return () => { current = false }
   }, [])
 
-  const unresolved = items.filter((i) => choices[itemKey(i.source)] === undefined)
+  const unresolved = songs.filter((i) => choices[itemKey(i.source)] === undefined)
   const failed = items.some((i) => i.state === 'SEARCH_FAILED')
   const chosen = items.filter((i) => choices[itemKey(i.source)]).length
   const repeated = new Map<string, string>()
@@ -101,8 +105,12 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
 
   // 서버가 가장 가깝다고 고른 곡이 있으면 그 곡을 고른다. 없으면 맞는 곡이 없다는 뜻이라 엉뚱한 첫 후보 대신 건너뛴다.
   function confirmRecommended() {
-    const rest = unresolved.map((i) => [itemKey(i.source), i.videoId ?? ''])
-    onChoose({ ...choices, ...Object.fromEntries(rest) })
+    onChoose(unresolved.reduce((next, i) => withChoice(next, i, i.videoId ?? ''), choices))
+  }
+
+  function withChoice(current: Record<string, string>, item: Item, videoId: string) {
+    const same = copies.get(songKey(item.source))!.map((i) => [itemKey(i.source), videoId])
+    return { ...current, ...Object.fromEntries(same) }
   }
 
   return (
@@ -130,7 +138,7 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
       <div className="flex min-h-0 flex-1 flex-col gap-[var(--spacing-12)] overflow-y-auto">
         {shown.slice(0, limit).map((item) => {
           const key = itemKey(item.source)
-          return <TrackCard key={key} item={item} choice={choices[key]} onSelect={(videoId) => onChoose({ ...choices, [key]: videoId }, key)} />
+          return <TrackCard key={key} item={item} choice={choices[key]} onSelect={(videoId) => onChoose(withChoice(choices, item, videoId), key)} />
         })}
         {shown.length > limit && (
           <PrimaryButton variant="outline" onClick={() => setLimit(limit + PAGE_SIZE)}>

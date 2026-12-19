@@ -71,6 +71,24 @@ describe('검색이 끝난 작업', () => {
    { key: '1:4:4', videoId: null, skip: true, reviewed: false },
   ] } } })
  })
+ it('여러 목록에 있는 같은 곡은 한 번만 확인하고 모든 목록에 적용한다', async () => {
+  const review = job.data.items[1]
+  const copy = { ...review, source: { ...review.source, playlistId: '2', playlistTitle: '다른 목록', position: 1 } }
+  job.data.items.push(copy)
+  try {
+   await open({})
+   expect(element.textContent).toContain('3곡의 후보를 골라주세요')
+   expect(button('확인 필요').textContent).toBe('확인 필요 3곡')
+   await act(async () => [...element.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.startsWith('다른 곡'))!.click())
+   expect(element.textContent).toContain('2곡의 후보를 골라주세요')
+   await click('AI 추천으로 곡 확정하기')
+   await click('YouTube Music으로 옮기기')
+   const sent = sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: { key: string; videoId: string | null }[] } } }
+   expect(sent.next.body.selections.filter((s) => s.key.endsWith(':2')).map(({ key, videoId }) => [key, videoId])).toEqual([['1:2:2', 'c'], ['2:1:2', 'c']])
+  } finally {
+   job.data.items.pop()
+  }
+ })
  it('사용자가 직접 고른 후보는 확인한 곡으로 보낸다', async () => {
   await open({})
   await click('다른 곡')

@@ -347,7 +347,6 @@ export function App() {
           title={matching ? 'YouTube Music에서 찾는 중이에요' : 'YouTube Music으로 옮기는 중이에요'}
           subtitle={matching ? '선택한 곡과 같은 노래를 검색하고 있어요.' : '비공개 플레이리스트에 곡을 추가하고 있어요.'}
           doneLabel={matching ? '검색 완료' : '추가 완료'}
-          notice="창을 닫아도 계속 진행돼요"
           found={matching ? items.filter((i) => i.videoId && i.state !== 'PENDING') : undefined}
           footer={!matching && <PrimaryButton variant="outline" disabled={busy} onClick={() => void run(() => update('cancel'))}>이전 중단</PrimaryButton>}
         />
@@ -403,7 +402,6 @@ export function App() {
         <ScreenLayout>
           <ScreenHeader title="플레이리스트를 불러오는 중이에요" subtitle="음악 서비스 계정에 저장된 플레이리스트를 확인하고 있어요." />
           <div className="flex flex-1 items-center justify-center"><VinylMatching /></div>
-          <p className="animate-blink loading-dots m-0 text-center text-body text-[var(--color-text-inverse-2)]">창을 닫아도 계속 진행돼요</p>
         </ScreenLayout>
       )
     }
