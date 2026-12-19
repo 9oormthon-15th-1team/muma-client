@@ -12,10 +12,6 @@ interface SelectScreenProps {
   onLoadSongs?: (playlist: Playlist) => void
   /** 다음 단계 버튼의 문구 */
   nextLabel?: string
-  /** 켜면 곡 확인 없이 AI가 고른 곡으로 바로 옮긴다 */
-  autoConfirm?: boolean
-  /** 없으면 체크 박스를 보이지 않는다 */
-  onToggleAutoConfirm?: () => void
   onToggleAllPlaylists: () => void
   onToggleSong: (seq: string, songId: string) => void
   onToggleAllSongs: (pl: Playlist) => void
@@ -102,9 +98,7 @@ export function SelectScreen({
   canProceed,
   busy = false,
   onLoadSongs,
-  nextLabel = '다음',
-  autoConfirm,
-  onToggleAutoConfirm,
+  nextLabel,
   onToggleAllPlaylists,
   onToggleSong,
   onToggleAllSongs,
@@ -171,22 +165,8 @@ export function SelectScreen({
         {selectedPlaylists.size}개 플레이리스트{!selectedCountUnknown && ` · ${selectedSongCount}곡`} 선택됨
       </p>
 
-      {onToggleAutoConfirm && <button
-        role="checkbox"
-        aria-checked={!!autoConfirm}
-        disabled={busy}
-        onClick={onToggleAutoConfirm}
-        className="flex shrink-0 cursor-pointer items-start gap-[var(--spacing-8)] border-none bg-transparent p-0 text-left"
-      >
-        <CheckCircle checked={!!autoConfirm} />
-        <span className="flex flex-col">
-          <span className="text-body-small-bold text-[var(--color-text-inverse)]">AI 추천으로 곡 확정하기</span>
-          <span className="text-caption text-[var(--color-text-inverse-2)]">곡을 하나씩 확인하지 않고 추천 곡으로 바로 옮겨요.</span>
-        </span>
-      </button>}
-
       <PrimaryButton variant={canProceed ? 'primary' : 'outline'} disabled={!canProceed} onClick={onNext}>
-        {canProceed || busy ? nextLabel : '선택한 플레이리스트 옮기기'}
+        {nextLabel ?? (canProceed ? '다음' : '선택한 플레이리스트 옮기기')}
       </PrimaryButton>
     </ScreenLayout>
   )

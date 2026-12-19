@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { itemKey, type Item } from '../../service/client'
+import { useEffect, useState } from 'react'
+import { api, itemKey, platformPrefix, type Item, type Job } from '../../service/client'
 import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader } from '../../components/ui'
 
 interface CandidateScreenProps {
@@ -73,10 +73,25 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
   const review = items.filter((i) => i.state !== 'AUTO_SELECTED')
   const [tab, setTab] = useState<'review' | 'automatic'>(review.length > 0 ? 'review' : 'automatic')
   const [limit, setLimit] = useState(PAGE_SIZE)
+  const [previousPlaylists, setPreviousPlaylists] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    let current = true
+    void api<Job[]>('/transfers').then((jobs) => {
+      const ids = jobs.flatMap((job) => job.data.targets.filter((target) => target.remoteId).map((target) => target.sourceId))
+      if (current) setPreviousPlaylists(new Set(ids))
+    }).catch(() => {})
+    return () => { current = false }
+  }, [])
 
   const unresolved = items.filter((i) => choices[itemKey(i.source)] === undefined)
   const failed = items.some((i) => i.state === 'SEARCH_FAILED')
   const chosen = items.filter((i) => choices[itemKey(i.source)]).length
+  const repeated = new Map<string, string>()
+  for (const { source } of items) {
+    const sourceId = platformPrefix(source.platform) + source.playlistId
+    if (choices[itemKey(source)] && previousPlaylists.has(sourceId)) repeated.set(sourceId, source.playlistTitle)
+  }
   const shown = tab === 'review' ? review : automatic
 
   function openTab(next: 'review' | 'automatic') {
@@ -85,7 +100,7 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
   }
 
   // 서버가 가장 가깝다고 고른 곡이 있으면 그 곡을 고른다. 없으면 맞는 곡이 없다는 뜻이라 엉뚱한 첫 후보 대신 건너뛴다.
-  function chooseFirstForRest() {
+  function confirmRecommended() {
     const rest = unresolved.map((i) => [itemKey(i.source), i.videoId ?? ''])
     onChoose({ ...choices, ...Object.fromEntries(rest) })
   }
@@ -126,8 +141,14 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
 
       <div className="flex shrink-0 flex-col gap-[var(--spacing-8)]">
         {failed && <PrimaryButton variant="outline" disabled={busy} onClick={onRetry}>실패한 곡 다시 검색</PrimaryButton>}
+        {unresolved.length === 0 && repeated.size > 0 && (
+          <p role="status" className="m-0 text-body-small text-[var(--color-text-warning)]">
+            {Array.from(repeated.values()).map((title) => `‘${title}’`).join(', ')}의 이전 기록이 있어요.
+            {' '}다시 옮기면 YouTube Music에 새 비공개 목록이 만들어져요.
+          </p>
+        )}
         {unresolved.length > 0 ? (
-          <PrimaryButton disabled={busy} onClick={chooseFirstForRest}>남은 {unresolved.length}곡 추천 후보로 선택</PrimaryButton>
+          <PrimaryButton disabled={busy} onClick={confirmRecommended}>AI 추천으로 곡 확정하기</PrimaryButton>
         ) : (
           <PrimaryButton disabled={busy || chosen === 0} onClick={onTransfer}>
             <img src="/assets/icon-ytmusic.svg" alt="" className="size-5" />
