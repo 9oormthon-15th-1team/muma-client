@@ -17,8 +17,8 @@ interface CandidateScreenProps {
 const PAGE_SIZE = 30
 const TOP_CANDIDATES = 2
 
-function ChoiceRow({ title, detail, selected, onSelect }: {
-  title: string; detail: string; selected: boolean; onSelect: () => void
+function ChoiceRow({ title, detail, selected, recommended, onSelect }: {
+  title: string; detail: string; selected: boolean; recommended?: boolean; onSelect: () => void
 }) {
   return (
     <button
@@ -28,7 +28,10 @@ function ChoiceRow({ title, detail, selected, onSelect }: {
     >
       <CheckCircle checked={selected} />
       <span className="flex min-w-0 flex-col">
-        <span className="break-words text-body-small-bold text-[var(--color-text-inverse)]">{title}</span>
+        <span className="flex items-start gap-[var(--spacing-8)]">
+          <span className="min-w-0 break-words text-body-small-bold text-[var(--color-text-inverse)]">{title}</span>
+          {recommended && <span className="shrink-0 rounded-[var(--radius-full)] bg-[var(--color-brand-secondary)] px-[var(--spacing-8)] text-caption text-[var(--color-text-primary)]">추천</span>}
+        </span>
         <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{detail}</span>
       </span>
     </button>
@@ -40,7 +43,8 @@ function TrackCard({ item, choice, onSelect }: {
 }) {
   const [expanded, setExpanded] = useState(false)
   const resolved = choice !== ''
-  const recommended = item.state === 'REVIEW_REQUIRED' && !!item.videoId
+  // 서버가 확신한 곡에는 추천 표시를 붙이지 않는다.
+  const recommended = item.state === 'REVIEW_REQUIRED' ? item.videoId : undefined
   const candidates = expanded
     ? item.candidates
     : item.candidates.filter((c, i) => i < TOP_CANDIDATES || c.videoId === choice)
@@ -49,10 +53,7 @@ function TrackCard({ item, choice, onSelect }: {
   return (
     <div className={`shrink-0 overflow-hidden rounded-[var(--radius-12)] border bg-[var(--color-glass)] ${resolved ? 'border-[var(--color-brand-primary)]' : 'border-[var(--color-bg-secondary)]'}`}>
       <div className={`px-[var(--spacing-16)] py-[var(--spacing-8)] ${resolved ? 'bg-[var(--color-brand-primary)]' : 'bg-[var(--color-bg-secondary)]'}`}>
-        <div className="flex items-start justify-between gap-[var(--spacing-8)]">
-          <p className="m-0 min-w-0 break-words text-body-md-bold text-[var(--color-text-inverse)]">{item.source.title}</p>
-          {recommended && <span className="shrink-0 rounded-[var(--radius-full)] bg-[var(--color-brand-secondary)] px-[var(--spacing-8)] text-caption text-[var(--color-text-primary)]">추천</span>}
-        </div>
+        <p className="m-0 break-words text-body-md-bold text-[var(--color-text-inverse)]">{item.source.title}</p>
         <p className="m-0 break-words text-body-small text-[var(--color-text-inverse)]">{item.source.artists}</p>
       </div>
       <div className="flex flex-col gap-[var(--spacing-12)] p-[var(--spacing-16)]">
@@ -60,7 +61,7 @@ function TrackCard({ item, choice, onSelect }: {
         {item.state === 'REVIEW_REQUIRED' && !item.videoId && <p className="m-0 text-body-small text-[var(--color-text-warning)]">꼭 맞는 곡이 없어 제외했어요. 아래에서 고르면 함께 옮겨요.</p>}
         {item.state === 'SEARCH_FAILED' && <p className="m-0 text-body-small text-[var(--color-text-warning)]">검색에 실패했어요. 아래에서 다시 검색할 수 있어요.</p>}
         {candidates.map((c) => (
-          <ChoiceRow key={c.videoId} title={c.title} detail={c.artists.map((a) => a.name).join(', ')} selected={choice === c.videoId} onSelect={() => onSelect(c.videoId)} />
+          <ChoiceRow key={c.videoId} title={c.title} detail={c.artists.map((a) => a.name).join(', ')} selected={choice === c.videoId} recommended={c.videoId === recommended} onSelect={() => onSelect(c.videoId)} />
         ))}
         {hidden > 0 && (
           <button onClick={() => setExpanded(true)} className="cursor-pointer border-none bg-transparent p-0 text-left text-body-small text-[var(--color-brand-secondary)] underline">

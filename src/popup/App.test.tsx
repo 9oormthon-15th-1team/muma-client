@@ -62,7 +62,9 @@ describe('검색이 끝난 작업', () => {
   expect(button('찾지 못한 곡').textContent).toBe('찾지 못한 곡 2곡')
   expect(button('AI 추천으로 곡 확정하기')).toBeUndefined()
   // 추천 표시는 서버가 확신하지 못한 곡에만 붙고, 그 곡이 먼저 나온다.
-  expect([...element.querySelectorAll('span')].filter((s) => s.textContent === '추천')).toHaveLength(1)
+  const badges = [...element.querySelectorAll('span')].filter((s) => s.textContent === '추천')
+  expect(badges).toHaveLength(1)
+  expect(badges[0].closest('button')?.textContent).toContain('비슷한 곡')
   expect(element.textContent!.indexOf('비슷한 곡')).toBeLessThan(element.textContent!.indexOf('자동 곡'))
   expect(sendMessage).toHaveBeenCalledTimes(1)
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_IMPORT_STATUS' })
