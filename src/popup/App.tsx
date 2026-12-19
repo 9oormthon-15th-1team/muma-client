@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, createJob, google, isRunning, itemKey, recoverPending, type Job } from '../service/client'
+import { api, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type Job } from '../service/client'
 import { pendingPlaylistKey, songKeys, songSelectionKey } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
 import type { ExtractResult, Playlist, SourcePlatform } from '../lib/types'
@@ -165,19 +165,13 @@ export function App() {
     return () => { current = false; clearTimeout(timer) }
   }, [job?.id, job?.status, moving])
 
-  // 확인 화면을 다시 열어도 고르던 곡이 남도록 저장해 둔다. 자동 선택된 곡은 미리 골라 둔다.
+  // 확인 화면을 다시 열어도 사용자가 바꾼 선택이 남도록 저장해 둔다.
   useEffect(() => {
     if (!job || job.kind !== 'MATCH') return
     void chrome.storage.local.get('muma_choices_v2').then((saved) => {
-      const mine = saved.muma_choices_v2?.jobId === job.id
-      if (mine) setReviewed(saved.muma_choices_v2.reviewed ?? [])
-      setChoices((previous) => {
-        const next = { ...(mine ? saved.muma_choices_v2.values : {}), ...previous }
-        for (const item of job.data.items) {
-          if (!(itemKey(item.source) in next) && item.state === 'AUTO_SELECTED') next[itemKey(item.source)] = item.videoId ?? ''
-        }
-        return next
-      })
+      if (saved.muma_choices_v2?.jobId !== job.id) return
+      setReviewed(saved.muma_choices_v2.reviewed ?? [])
+      setChoices((previous) => ({ ...saved.muma_choices_v2.values, ...previous }))
     })
   }, [job?.id, job?.status])
 
@@ -260,7 +254,8 @@ export function App() {
   const transfer = async () => {
     const selections = job!.data.items.map((i) => {
       const key = itemKey(i.source)
-      return { key, videoId: choices[key] || null, skip: !choices[key], reviewed: reviewed.includes(key) }
+      const videoId = choices[key] ?? defaultChoice(i)
+      return { key, videoId: videoId || null, skip: !videoId, reviewed: reviewed.includes(key) }
     })
     setJob(await google('youtube', { type: 'transfer', body: { matchId: job!.id, selections } }))
   }

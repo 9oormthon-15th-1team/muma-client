@@ -56,11 +56,14 @@ describe('검색이 끝난 작업', () => {
   expect(element.textContent).toContain('YouTube Music에서 찾는 중이에요')
   expect(button('YouTube Music으로 옮기기')).toBeUndefined()
  })
- it('AI 추천으로 남은 곡을 확정하고 최종 버튼에서만 이전을 요청한다', async () => {
+ it('추천 곡은 자동 선택하고 추천이 없는 곡은 제외한 채 바로 옮길 수 있다', async () => {
   await open({})
-  expect(element.textContent).toContain('3곡의 후보를 골라주세요')
-  expect(button('YouTube Music으로 옮기기')).toBeUndefined()
-  await click('AI 추천으로 곡 확정하기')
+  expect(button('자동 선택').textContent).toBe('자동 선택 2곡')
+  expect(button('찾지 못한 곡').textContent).toBe('찾지 못한 곡 2곡')
+  expect(button('AI 추천으로 곡 확정하기')).toBeUndefined()
+  // 추천 표시는 서버가 확신하지 못한 곡에만 붙고, 그 곡이 먼저 나온다.
+  expect([...element.querySelectorAll('span')].filter((s) => s.textContent === '추천')).toHaveLength(1)
+  expect(element.textContent!.indexOf('비슷한 곡')).toBeLessThan(element.textContent!.indexOf('자동 곡'))
   expect(sendMessage).toHaveBeenCalledTimes(1)
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_IMPORT_STATUS' })
   expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요.')
@@ -77,11 +80,8 @@ describe('검색이 끝난 작업', () => {
   job.data.items.push(copy)
   try {
    await open({})
-   expect(element.textContent).toContain('3곡의 후보를 골라주세요')
-   expect(button('확인 필요').textContent).toBe('확인 필요 3곡')
+   expect(button('자동 선택').textContent).toBe('자동 선택 2곡')
    await act(async () => [...element.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.startsWith('다른 곡'))!.click())
-   expect(element.textContent).toContain('2곡의 후보를 골라주세요')
-   await click('AI 추천으로 곡 확정하기')
    await click('YouTube Music으로 옮기기')
    const sent = sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: { key: string; videoId: string | null }[] } } }
    expect(sent.next.body.selections.filter((s) => s.key.endsWith(':2')).map(({ key, videoId }) => [key, videoId])).toEqual([['1:2:2', 'c'], ['2:1:2', 'c']])
@@ -89,10 +89,24 @@ describe('검색이 끝난 작업', () => {
    job.data.items.pop()
   }
  })
+ it('찾지 못한 곡도 후보를 고르면 함께 옮긴다', async () => {
+  await open({})
+  await click('찾지 못한 곡')
+  expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요.')
+  await click('엉뚱한 곡')
+  expect(element.textContent).toContain('3곡을 비공개 목록으로 옮길게요.')
+  await click('YouTube Music으로 옮기기')
+  const body = (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body
+  expect(body.selections[3]).toEqual({ key: '1:4:4', videoId: 'd', skip: false, reviewed: true })
+ })
+ it('자동 선택한 곡을 빼면 옮기지 않는다', async () => {
+  await open({ muma_choices_v2: { jobId: 'job', values: { '1:1:1': '', '1:2:2': '' }, reviewed: [] } })
+  expect(element.textContent).toContain('옮길 곡이 없어요')
+  expect(button('YouTube Music으로 옮기기').disabled).toBe(true)
+ })
  it('사용자가 직접 고른 후보는 확인한 곡으로 보낸다', async () => {
   await open({})
   await click('다른 곡')
-  await click('AI 추천으로 곡 확정하기')
   await click('YouTube Music으로 옮기기')
   const body = (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body
   expect(body.selections[1]).toEqual({ key: '1:2:2', videoId: 'c', skip: false, reviewed: true })
@@ -103,7 +117,6 @@ describe('검색이 끝난 작업', () => {
   ['대상 목록이 만들어지지 않은 기록', { sourceId: '1', title: '목록' }, false],
  ])('%s에 맞춰 다시 이전하는 경우를 안내한다', async (_name, target, repeated) => {
   await open({}, [target])
-  await click('AI 추천으로 곡 확정하기')
   expect(element.textContent?.includes('‘목록’의 이전 기록이 있어요.')).toBe(repeated)
   expect(element.textContent?.includes('새 비공개 목록이 만들어져요.')).toBe(repeated)
   expect(button('YouTube Music으로 옮기기').disabled).toBe(false)
