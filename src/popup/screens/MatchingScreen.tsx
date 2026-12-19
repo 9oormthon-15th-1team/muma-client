@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import type { TargetPlatform } from '../../lib/types'
 import { PLATFORM_LABELS } from '../../lib/platform'
 import { ScreenLayout, ScreenHeader, StatCard } from '../../components/ui'
+import { itemKey, type Item } from '../../service/client'
 
 interface MatchingScreenProps {
   onBack: () => void
@@ -16,6 +17,33 @@ interface MatchingScreenProps {
   doneLabel?: string
   notice?: string
   footer?: ReactNode
+  /** 지금까지 찾은 곡. 있으면 로딩 그림 대신 최근에 찾은 곡부터 보여 준다 */
+  found?: Item[]
+}
+
+const FOUND_LIMIT = 50
+
+function FoundSongs({ items }: { items: Item[] }) {
+  // 서버는 목록 순서로 주므로, 화면에 처음 나타난 순서를 기억해 새로 찾은 곡을 맨 위에 둔다.
+  const order = useRef(new Map<string, number>())
+  for (const item of items) {
+    const key = itemKey(item.source)
+    if (!order.current.has(key)) order.current.set(key, order.current.size)
+  }
+  const recent = items
+    .map((item) => ({ item, key: itemKey(item.source) }))
+    .sort((a, b) => order.current.get(b.key)! - order.current.get(a.key)!)
+    .slice(0, FOUND_LIMIT)
+  return (
+    <ul aria-label="찾은 곡" className="m-0 flex min-h-0 w-full flex-1 list-none flex-col gap-[var(--spacing-8)] overflow-y-auto p-0">
+      {recent.map(({ item, key }) => (
+        <li key={key} className="flex shrink-0 flex-col rounded-[var(--radius-12)] bg-[var(--color-glass)] px-[var(--spacing-16)] py-[var(--spacing-8)]">
+          <span className="truncate text-body-small-bold text-[var(--color-text-inverse)]">{item.source.title}</span>
+          <span className="truncate text-caption text-[var(--color-text-inverse-2)]">{item.source.artists}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 export function VinylMatching() {
@@ -58,14 +86,17 @@ export function MatchingScreen({
   doneLabel = '매칭 완료',
   notice = '창을 닫지 말고 잠시만 기다려주세요',
   footer,
+  found = [],
 }: MatchingScreenProps) {
   return (
     <ScreenLayout onBack={onBack}>
       <ScreenHeader title={title} subtitle={subtitle} />
 
-      <div className="flex w-full shrink-0 justify-center">
-        <VinylMatching />
-      </div>
+      {found.length === 0 && (
+        <div className="flex w-full shrink-0 justify-center">
+          <VinylMatching />
+        </div>
+      )}
 
       <div className="flex w-full shrink-0 flex-col gap-[var(--spacing-4)]">
         <div className="h-1 w-full overflow-hidden rounded-[var(--radius-full)] bg-[var(--color-bg-secondary)]">
@@ -80,6 +111,8 @@ export function MatchingScreen({
         <StatCard label={doneLabel} value={`${matchedCount}곡`} filled />
         <StatCard label="처리 중" value={`${processingCount}곡`} />
       </div>
+
+      {found.length > 0 && <FoundSongs items={found} />}
 
       <div className="flex h-[var(--size-button-height)] w-full shrink-0 items-center justify-center">
         <span className="animate-blink loading-dots text-body text-[var(--color-bg-secondary)]">{notice}</span>

@@ -92,6 +92,43 @@ describe('검색이 끝난 작업', () => {
  })
 })
 
+describe('검색 중인 작업', () => {
+ const item = (position: number, title: string, state: string) => ({ source: { playlistId: '1', playlistTitle: '목록', position, songId: String(position), platform: 'MELON', title, artists: '가수', album: '' }, state, candidates: [], ...(state === 'AUTO_SELECTED' ? { videoId: `v${position}` } : {}) })
+ const job = (...items: object[]) => ({ id: 'job', kind: 'MATCH', status: 'RUNNING', data: { targets: [], items } })
+ const titles = () => [...element.querySelectorAll('[aria-label="찾은 곡"] li')].map((li) => li.firstElementChild!.textContent)
+ const open = async (...responses: object[]) => {
+  vi.useFakeTimers()
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { set: vi.fn(async () => undefined), get: vi.fn(async () => ({ muma_active_v2: { id: 'job', kind: 'MATCH' } })) } } })
+  vi.mocked(api).mockReset().mockImplementation(async path => (path === '/me' ? { id: 'user' } : responses.length > 1 ? responses.shift() : responses[0]) as never)
+  await act(async () => { root.render(<App />) })
+ }
+ const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+ const requests = () => vi.mocked(api).mock.calls.filter(([path]) => path === '/matches/job').length
+ afterEach(() => { vi.useRealTimers() })
+
+ it('찾은 곡을 검색이 끝나기 전에 새로 찾은 순서로 보여 준다', async () => {
+  await open(
+   job(item(1, '첫 곡', 'PENDING'), item(2, '둘째 곡', 'PENDING'), item(3, '셋째 곡', 'PENDING')),
+   job(item(1, '첫 곡', 'PENDING'), item(2, '둘째 곡', 'AUTO_SELECTED'), item(3, '셋째 곡', 'PENDING')),
+   job(item(1, '첫 곡', 'AUTO_SELECTED'), item(2, '둘째 곡', 'AUTO_SELECTED'), item(3, '셋째 곡', 'NOT_FOUND')),
+  )
+  expect(titles()).toEqual([])
+  await wait(500)
+  expect(titles()).toEqual(['둘째 곡'])
+  await wait(500)
+  expect(titles()).toEqual(['첫 곡', '둘째 곡'])
+ })
+ it('처음 15초는 자주 확인하고 그 뒤에는 간격을 늘린다', async () => {
+  await open(job(item(1, '첫 곡', 'PENDING')))
+  const opened = requests()
+  await wait(15_000)
+  const fast = requests() - opened
+  await wait(20_000)
+  expect(fast).toBeGreaterThanOrEqual(28)
+  expect(requests() - opened - fast).toBeLessThanOrEqual(11)
+ })
+})
+
 it('확인되지 않은 곡을 최종 결과에 표시하고 대조나 계속하기를 요구하지 않는다', async () => {
  const job = { id: 'job', kind: 'TRANSFER', status: 'PARTIAL', data: {
   targets: [],
