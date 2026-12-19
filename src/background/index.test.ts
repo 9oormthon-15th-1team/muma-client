@@ -79,6 +79,40 @@ describe('YouTube 계정 연결', () => {
     expect(saved.muma_notice_v2).toBe('The user did not approve access.')
   })
 
+  describe('다시 로그인하지 않게 하기', () => {
+    const purposes = (calls: ReturnType<typeof stubFetch>) => (calls.mock.calls as unknown as [string, { body: string }][])
+      .filter(([url]) => url.endsWith('/auth/google/start')).map(([, init]) => JSON.parse(init.body).purpose)
+
+    it('서버에 잠시 닿지 못한 것만으로 인증 창을 열지 않는다', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+      expect(await connect({ type: 'transfer', body: {} })).toMatchObject({ ok: false, error: expect.stringContaining('서버에 연결하지 못했어요') })
+      expect(chrome.identity.launchWebAuthFlow).not.toHaveBeenCalled()
+    })
+
+    it('YouTube 권한만 없으면 권한만 받고, 로그인이 만료됐으면 로그인까지 한 번에 한다', async () => {
+      expect(await (async () => { const calls = stubFetch(() => reply({ id: 'job', kind: 'TRANSFER' })); await connect({ type: 'transfer', body: {} }); return purposes(calls) })()).toEqual(['youtube'])
+      const calls = stubFetch(() => reply({ id: 'job', kind: 'TRANSFER' }))
+      const answer = calls.getMockImplementation()!
+      calls.mockImplementation(async (url) => url.endsWith('/me') ? reply({ code: 'SESSION_EXPIRED' }, 401) : answer(url))
+      await connect({ type: 'transfer', body: {} })
+      expect(purposes(calls)).toEqual(['login'])
+    })
+
+    it('로그인할 때 YouTube 권한이 빠졌으면 로그인은 마치고 이유를 바로 안내한다', async () => {
+      stubFetch(() => reply({}))
+      vi.mocked(chrome.identity.launchWebAuthFlow).mockResolvedValueOnce('https://extension.chromiumapp.org/muma?code=ticket&state=state&youtube=YOUTUBE_PERMISSION_REQUIRED')
+      expect(await connect()).toEqual({ ok: true })
+      expect(saved.muma_session_v2).toBe('new-session')
+      expect(saved.muma_notice_v2).toBe('YOUTUBE_PERMISSION_REQUIRED')
+    })
+
+    it('서버가 연결을 거절하면 그 이유를 남긴다', async () => {
+      stubFetch(() => reply({}))
+      vi.mocked(chrome.identity.launchWebAuthFlow).mockResolvedValueOnce('https://extension.chromiumapp.org/muma?error=GOOGLE_ACCOUNT_MISMATCH&state=state')
+      expect(await connect({ type: 'transfer', body: {} })).toEqual({ ok: false, error: 'GOOGLE_ACCOUNT_MISMATCH' })
+    })
+  })
+
   it('한 번의 요청으로 검색을 접수하고 이어서 이전할 작업으로 남긴다', async () => {
     saved.muma_draft_v2 = { selected: {} }
     stubFetch(() => reply({ id: 'match', kind: 'MATCH', status: 'RUNNING' }), true)
