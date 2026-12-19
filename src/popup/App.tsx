@@ -14,6 +14,12 @@ import { AccountScreen } from './screens/AccountScreen'
 import { ConsentScreen } from './screens/ConsentScreen'
 import { hasConsented, recordConsent } from '../lib/policy'
 
+const FAST_POLL_MS = 500
+const POLL_MS = 2000
+const FAST_POLL_PERIOD_MS = 15_000
+// 찾은 곡이 바로 보이도록 처음에는 자주 확인한다. 계속 자주 확인하면 서버의 시간당 요청 한도를 넘으므로 곧 간격을 늘린다.
+const pollDelay = (elapsed: number) => (elapsed < FAST_POLL_PERIOD_MS ? FAST_POLL_MS : POLL_MS)
+
 const labels: Record<string, string> = {
   QUEUED: '접수됨',
   RUNNING: '진행 중',
@@ -145,12 +151,18 @@ export function App() {
   useEffect(() => {
     if (!job || !(isRunning(job) || moving)) return
     let current = true
-    const timer = setInterval(() => {
-      void api<Job>(jobPath(job.kind, job.id))
-        .then((next) => { if (current) setJob(next) })
-        .catch(() => setError('진행 상태를 불러오지 못했습니다. 다시 열어 확인해 주세요.'))
-    }, 2000)
-    return () => { current = false; clearInterval(timer) }
+    let timer: ReturnType<typeof setTimeout>
+    const started = Date.now()
+    const next = () => {
+      timer = setTimeout(() => {
+        void api<Job>(jobPath(job.kind, job.id))
+          .then((latest) => { if (current) setJob(latest) })
+          .catch(() => setError('진행 상태를 불러오지 못했습니다. 다시 열어 확인해 주세요.'))
+          .finally(() => { if (current) next() })
+      }, pollDelay(Date.now() - started))
+    }
+    next()
+    return () => { current = false; clearTimeout(timer) }
   }, [job?.id, job?.status, moving])
 
   // 확인 화면을 다시 열어도 고르던 곡이 남도록 저장해 둔다. 자동 선택된 곡은 미리 골라 둔다.
@@ -336,6 +348,7 @@ export function App() {
           subtitle={matching ? '선택한 곡과 같은 노래를 검색하고 있어요.' : '비공개 플레이리스트에 곡을 추가하고 있어요.'}
           doneLabel={matching ? '검색 완료' : '추가 완료'}
           notice="창을 닫아도 계속 진행돼요"
+          found={matching ? items.filter((i) => i.videoId && i.state !== 'PENDING') : undefined}
           footer={!matching && <PrimaryButton variant="outline" disabled={busy} onClick={() => void run(() => update('cancel'))}>이전 중단</PrimaryButton>}
         />
       )
