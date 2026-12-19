@@ -96,6 +96,29 @@ describe('지니에서 모두 가져오기', () => {
     await expect(extractAllFromGenie()).rejects.toThrow('NOT_LOGGED_IN')
   })
 
+  it('목록과 곡을 나눠 읽고 요청한 목록의 곡만 가져온다', async () => {
+    pages['/myMusic/myMusicPlayList'] = playlistPage([
+      { seq: '7', title: '선택할 목록', count: 1 },
+      { seq: '8', title: '다른 목록', count: 20 },
+    ])
+    pages['/myMusic/myfolder?mxnm=7&pg=1'] = songPage([songRow('1', '첫 곡')])
+    const { playlists } = await extractAllFromGenie({ type: 'list' })
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual([
+      '/myMusic/myMusicPlayList', '/myMusic/myMusicPlayList?pg=2',
+    ])
+    expect(playlists.map((p) => [p.seq, p.pendingSongs?.expectedCount, p.songs.length])).toEqual([
+      ['7', 1, 0], ['8', 20, 0],
+    ])
+
+    vi.mocked(fetch).mockClear()
+    const detail = await extractAllFromGenie({ type: 'songs', playlists: [playlists[0]] })
+    expect(detail.playlists[0]).toMatchObject({ seq: '7', songCount: 1, songs: [{ songId: '1', trackNo: 1 }] })
+    expect(detail.playlists[0].pendingSongs).toBeUndefined()
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual([
+      '/myMusic/myfolder?mxnm=7&pg=1', '/myMusic/myfolder?mxnm=7&pg=2',
+    ])
+  })
+
   it('곡 페이지를 빈 페이지가 나올 때까지 넘겨 지니 목록으로 돌려준다', async () => {
     pages['/myMusic/myMusicPlayList'] = playlistPage([{ seq: '7', title: '목록', count: 3 }])
     pages['/myMusic/myfolder?mxnm=7&pg=1'] = songPage([songRow('1', '첫 곡'), songRow('2', '둘째 곡')])

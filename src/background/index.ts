@@ -1,5 +1,5 @@
 import { api, createJob, type AfterConnect, type Job } from '../service/client'
-import { importPlaylists, isImporting } from './playlistImport'
+import { importPlaylists, isImporting, loadPlaylistSongs } from './playlistImport'
 import { finishMove } from './move'
 
 const base = import.meta.env.VITE_API_BASE_URL.replace(/\/$/, '')
@@ -66,6 +66,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.type === 'MUMA_IMPORT_START' || message.type === 'MUMA_IMPORT_STATUS') {
     respond({ importing: isImporting() })
     return
+  }
+  if (message.type === 'MUMA_PLAYLIST_SONGS') {
+    void loadPlaylistSongs(message.platform, message.playlists).then(
+      (playlists) => respond({ ok: true, playlists }),
+      (error: Error) => respond({ ok: false, error: error.message }),
+    )
+    return true
   }
   if (message.type !== 'MUMA_GOOGLE_AUTH') return
   void (async () => {

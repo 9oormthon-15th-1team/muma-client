@@ -7,8 +7,7 @@ vi.mock('../popup/melonExtraction', () => ({ extractFromMelon: vi.fn(), openMelo
 vi.mock('./genieExtraction', () => ({ extractFromGenie: vi.fn(), openGenieLogin: vi.fn(async () => undefined) }))
 
 describe('플레이리스트 가져오기', () => {
-  const song = { songId: '9', trackNo: 1, title: '새 곡', artist: '가수', album: '' }
-  const result = { extractedAt: 'new', playlists: [{ seq: '1', title: '새 목록', songCount: 1, songs: [song] }] }
+  const result = { extractedAt: 'new', playlists: [{ seq: '1', title: '새 목록', songCount: 0, songs: [], pendingSongs: {} }] }
   let saved: Record<string, unknown>
   let cookie: { value: string } | null
 
@@ -34,11 +33,11 @@ describe('플레이리스트 가져오기', () => {
     expect(saved.muma_active_v2).toBeUndefined()
     expect(isImporting()).toBe(true)
     await importPlaylists('MELON')
-    expect(extractFromMelon).toHaveBeenCalledOnce()
+    expect(vi.mocked(extractFromMelon).mock.calls).toEqual([['1234', { type: 'list' }]])
     finish({ ok: true, result })
     await done
     expect(isImporting()).toBe(false)
-    expect(saved.muma_draft_v2).toEqual({ extracted: result, selected: { '1:1:9': true } })
+    expect(saved.muma_draft_v2).toEqual({ extracted: result, selected: { 'playlist:1': true } })
   })
 
   it('가져오지 못하면 이유를 남기고 진행 상태를 끝낸다', async () => {
@@ -62,7 +61,8 @@ describe('플레이리스트 가져오기', () => {
       vi.mocked(extractFromGenie).mockResolvedValue(genie)
       await importPlaylists('GENIE')
       expect(extractFromMelon).not.toHaveBeenCalled()
-      expect(saved.muma_draft_v2).toEqual({ extracted: genie, selected: { 'GENIE:56590944:1:9': true } })
+      expect(vi.mocked(extractFromGenie).mock.calls).toEqual([[{ type: 'list' }]])
+      expect(saved.muma_draft_v2).toEqual({ extracted: genie, selected: { 'playlist:GENIE:56590944': true } })
     })
 
     it('지니에 로그인하지 않았으면 지니를 열고 다시 시도하도록 알린다', async () => {

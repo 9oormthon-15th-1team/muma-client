@@ -1,4 +1,4 @@
-import type { ExtractAllRequest, ExtractAllResponse, ExtractResult } from '../lib/types'
+import type { ExtractAllRequest, ExtractAllResponse, ExtractResult, PlaylistRead } from '../lib/types'
 
 // 멜론 추출 오케스트레이션: 멜론 데이터는 멜론 도메인(content script)에서만 접근
 // 가능하므로, 백그라운드 탭을 열어 추출하고 탭을 정리하는 과정 전체를 숨긴다.
@@ -51,8 +51,8 @@ const MAX_ATTEMPTS = 25 // 약 10초
 
 // 새 탭은 document_idle 시점에 콘텐츠 스크립트가 붙으므로,
 // 주입이 끝날 때까지 재시도하며 추출을 요청한다.
-async function requestExtract(tabId: number, memberKey: string): Promise<ExtractAllResponse> {
-  const request: ExtractAllRequest = { type: 'EXTRACT_ALL', memberKey }
+async function requestExtract(tabId: number, memberKey: string, read?: PlaylistRead): Promise<ExtractAllResponse> {
+  const request: ExtractAllRequest = { type: 'EXTRACT_ALL', memberKey, ...(read && { read }) }
   for (let attempt = 0; ; attempt++) {
     try {
       return (await chrome.tabs.sendMessage(tabId, request)) as ExtractAllResponse
@@ -64,7 +64,7 @@ async function requestExtract(tabId: number, memberKey: string): Promise<Extract
   }
 }
 
-export async function extractFromMelon(memberKey: string): Promise<MelonExtractionOutcome> {
+export async function extractFromMelon(memberKey: string, read?: PlaylistRead): Promise<MelonExtractionOutcome> {
   let tabId: number | undefined
   try {
     const created = await chrome.tabs.create({
@@ -80,7 +80,7 @@ export async function extractFromMelon(memberKey: string): Promise<MelonExtracti
   }
 
   try {
-    const res = await requestExtract(tabId, memberKey)
+    const res = await requestExtract(tabId, memberKey, read)
     if (res.ok) return { ok: true, result: res.result }
     if (res.error === 'NOT_LOGGED_IN') return { ok: false, code: 'NOT_LOGGED_IN' }
     if (res.error === 'PLAYLIST_IDS_NOT_FOUND' || res.error === 'PLAYLIST_LIST_EMPTY') {

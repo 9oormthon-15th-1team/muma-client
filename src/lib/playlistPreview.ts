@@ -70,6 +70,8 @@ export function songSelectionKey(playlistSeq: string, songId: string): string {
 // 키는 서버의 곡 키(itemKey)와 같아야 한다.
 export const songKeys = (p: Playlist) => p.songs.map((s, i) => ({ key: `${platformPrefix(p.platform)}${p.seq}:${i + 1}:${s.songId}`, songId: s.songId }))
 
+export const pendingPlaylistKey = (p: Playlist) => `playlist:${platformPrefix(p.platform)}${p.seq}`
+
 export function groupPreviewByPlaylist(
   playlists: Playlist[],
   preview: MelonTrackResult[],

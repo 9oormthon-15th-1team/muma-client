@@ -8,6 +8,8 @@ interface SelectScreenProps {
   selectedPlaylists: Set<string>
   selectedSongs: Set<string>
   canProceed: boolean
+  busy?: boolean
+  onLoadSongs?: (playlist: Playlist) => void
   /** 다음 단계 버튼의 문구 */
   nextLabel?: string
   /** 켜면 곡 확인 없이 AI가 고른 곡으로 바로 옮긴다 */
@@ -26,6 +28,8 @@ function PlaylistCard({
   selected,
   expanded,
   selectedSongs,
+  busy,
+  onLoadSongs,
   onExpand,
   onToggleSong,
   onToggleAllSongs,
@@ -34,13 +38,16 @@ function PlaylistCard({
   selected: boolean
   expanded: boolean
   selectedSongs: Set<string>
+  busy: boolean
+  onLoadSongs?: () => void
   onExpand: () => void
   onToggleSong: (songId: string) => void
   onToggleAllSongs: () => void
 }) {
-  const allSongsSelected =
-    playlist.songs.length > 0 &&
-    playlist.songs.every((s) => selectedSongs.has(songSelectionKey(playlist.seq, s.songId)))
+  const allSongsSelected = playlist.pendingSongs
+    ? selected
+    : playlist.songs.length > 0 && playlist.songs.every((s) => selectedSongs.has(songSelectionKey(playlist.seq, s.songId)))
+  const songCount = playlist.pendingSongs ? playlist.pendingSongs.expectedCount : playlist.songCount
 
   return (
     <div className={`glass flex shrink-0 flex-col gap-[var(--spacing-12)] rounded-[var(--radius-12)] border px-[var(--spacing-16)] py-[var(--spacing-12)] ${
@@ -48,21 +55,27 @@ function PlaylistCard({
     }`}>
       <div className={`flex items-center py-[var(--spacing-4)] ${expanded ? 'border-b border-[var(--color-bg-secondary)]' : ''}`}>
         <div className="flex flex-1 items-center gap-[var(--spacing-8)] py-[var(--spacing-4)]">
-          <button onClick={onToggleAllSongs} className="cursor-pointer border-none bg-transparent p-0">
+          <button disabled={busy || songCount === 0} onClick={onToggleAllSongs} className="cursor-pointer border-none bg-transparent p-0">
             <CheckCircle checked={allSongsSelected} />
           </button>
           <div className="flex flex-col gap-[var(--spacing-4)]">
             <span className="text-body-small-bold text-[var(--color-text-inverse)]">{playlist.title}</span>
-            <span className="text-caption text-[var(--color-text-inverse)]">{playlist.songCount}곡</span>
+            <span className="text-caption text-[var(--color-text-inverse)]">{songCount === undefined ? '곡 수 확인 전' : `${songCount}곡`}</span>
           </div>
         </div>
-        <IconArrow expanded={expanded} onClick={onExpand} />
+        <IconArrow expanded={expanded} disabled={busy} label={`${playlist.title} 곡 목록 ${expanded ? '접기' : '펼치기'}`} onClick={onExpand} />
       </div>
-      {expanded && (
+      {expanded && playlist.pendingSongs && (
+        busy
+          ? <p role="status" className="m-0 text-body-small text-[var(--color-text-inverse)]">곡을 불러오는 중이에요</p>
+          : <PrimaryButton variant="outline" onClick={onLoadSongs}>곡 다시 불러오기</PrimaryButton>
+      )}
+      {expanded && !playlist.pendingSongs && (
         <div className="flex flex-col gap-[var(--spacing-8)]">
           {playlist.songs.map((song, i) => (
             <button
               key={`${i}:${song.songId}`}
+              disabled={busy}
               onClick={() => onToggleSong(song.songId)}
               className="flex cursor-pointer items-center gap-[var(--spacing-8)] border-none bg-transparent p-0 text-left"
             >
@@ -87,6 +100,8 @@ export function SelectScreen({
   selectedPlaylists,
   selectedSongs,
   canProceed,
+  busy = false,
+  onLoadSongs,
   nextLabel = '다음',
   autoConfirm,
   onToggleAutoConfirm,
@@ -98,18 +113,25 @@ export function SelectScreen({
 }: SelectScreenProps) {
   const [expandedSeq, setExpandedSeq] = useState<string | null>(null)
 
-  const totalSongs = playlists.reduce((sum, pl) => sum + pl.songCount, 0)
-  const allSelected = playlists.length > 0 && selectedPlaylists.size === playlists.length
+  const songCount = (pl: Playlist) => pl.pendingSongs ? pl.pendingSongs.expectedCount : pl.songCount
+  const selectable = playlists.filter((pl) => songCount(pl) !== 0)
+  const totalSongs = playlists.some((pl) => songCount(pl) === undefined)
+    ? undefined : playlists.reduce((sum, pl) => sum + (songCount(pl) ?? 0), 0)
+  const allSelected = selectable.length > 0 && selectedPlaylists.size === selectable.length
+  const selectedCountUnknown = playlists.some((pl) => selectedPlaylists.has(pl.seq) && songCount(pl) === undefined)
   const selectedSongCount = playlists
     .filter((pl) => selectedPlaylists.has(pl.seq))
     .reduce(
       (sum, pl) =>
-        sum + pl.songs.filter((s) => selectedSongs.has(songSelectionKey(pl.seq, s.songId))).length,
+        sum + (pl.pendingSongs ? pl.pendingSongs.expectedCount ?? 0
+          : pl.songs.filter((s) => selectedSongs.has(songSelectionKey(pl.seq, s.songId))).length),
       0,
     )
 
-  function toggleExpand(seq: string) {
-    setExpandedSeq((prev) => (prev === seq ? null : seq))
+  function toggleExpand(playlist: Playlist) {
+    const opening = expandedSeq !== playlist.seq
+    setExpandedSeq(opening ? playlist.seq : null)
+    if (opening && playlist.pendingSongs) onLoadSongs?.(playlist)
   }
 
   return (
@@ -118,12 +140,12 @@ export function SelectScreen({
 
       <div className="flex shrink-0 gap-[var(--spacing-16)]">
         <StatCard label="총 플레이리스트" value={`${playlists.length}개`} />
-        <StatCard label="총 수록곡" value={`${totalSongs}곡`} />
+        <StatCard label="총 수록곡" value={totalSongs === undefined ? '확인 전' : `${totalSongs}곡`} />
       </div>
 
       <div className="flex flex-col gap-[var(--spacing-16)]">
         <div className="flex items-center justify-between border-b border-[var(--color-bg-secondary)] py-[var(--spacing-8)]">
-          <button onClick={onToggleAllPlaylists} className="flex cursor-pointer items-center gap-[var(--spacing-8)] border-none bg-transparent p-0">
+          <button disabled={busy || selectable.length === 0} onClick={onToggleAllPlaylists} className="flex cursor-pointer items-center gap-[var(--spacing-8)] border-none bg-transparent p-0">
             <CheckCircle checked={allSelected} />
             <span className="text-body-small-bold text-[var(--color-text-inverse)]">전체선택</span>
           </button>
@@ -136,7 +158,9 @@ export function SelectScreen({
             selected={selectedPlaylists.has(pl.seq)}
             expanded={expandedSeq === pl.seq}
             selectedSongs={selectedSongs}
-            onExpand={() => toggleExpand(pl.seq)}
+            busy={busy}
+            onExpand={() => toggleExpand(pl)}
+            onLoadSongs={() => onLoadSongs?.(pl)}
             onToggleSong={(songId) => onToggleSong(pl.seq, songId)}
             onToggleAllSongs={() => onToggleAllSongs(pl)}
           />
@@ -144,12 +168,13 @@ export function SelectScreen({
       </div>
 
       <p className="m-0 shrink-0 text-center text-body-small-bold text-[var(--color-text-inverse)]">
-        {selectedPlaylists.size}개 플레이리스트 · {selectedSongCount}곡 선택됨
+        {selectedPlaylists.size}개 플레이리스트{!selectedCountUnknown && ` · ${selectedSongCount}곡`} 선택됨
       </p>
 
       {onToggleAutoConfirm && <button
         role="checkbox"
         aria-checked={!!autoConfirm}
+        disabled={busy}
         onClick={onToggleAutoConfirm}
         className="flex shrink-0 cursor-pointer items-start gap-[var(--spacing-8)] border-none bg-transparent p-0 text-left"
       >
@@ -161,7 +186,7 @@ export function SelectScreen({
       </button>}
 
       <PrimaryButton variant={canProceed ? 'primary' : 'outline'} disabled={!canProceed} onClick={onNext}>
-        {canProceed ? nextLabel : '선택한 플레이리스트 옮기기'}
+        {canProceed || busy ? nextLabel : '선택한 플레이리스트 옮기기'}
       </PrimaryButton>
     </ScreenLayout>
   )

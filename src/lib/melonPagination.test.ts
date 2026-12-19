@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { fetchPlaylistSongs, checkMelonSession } from './melonClient'
-import { parseSongList } from './melonParser'
+import { extractAll, fetchPlaylistSongs, checkMelonSession } from './melonClient'
+import { parsePlaylistSeqs, parseSongList } from './melonParser'
 vi.mock('./melonParser', () => ({ parseSongList: vi.fn(), parsePlaylistSeqs: vi.fn(() => []) }))
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); vi.mocked(parseSongList).mockReset() })
 afterEach(() => vi.unstubAllGlobals())
@@ -27,4 +27,22 @@ it('treats unrecognized empty response as incomplete extraction', async () => {
 it('reports expired server session despite remaining member cookie', async () => {
  vi.mocked(fetch).mockResolvedValue(response('<form id="login_form"></form>'))
  expect((await checkMelonSession('123')).status).toBe('LOGGED_OUT')
+})
+
+it('loads the Melon index without songs and later reads only the requested playlist', async () => {
+ vi.mocked(fetch).mockResolvedValue(response('<tbody></tbody>'))
+ vi.mocked(parsePlaylistSeqs).mockReturnValueOnce([{ seq: '1', title: '첫 목록' }, { seq: '2', title: '다음 목록' }])
+ const { playlists } = await extractAll('123', { type: 'list' })
+ expect(fetch).toHaveBeenCalledTimes(1)
+ expect(parseSongList).not.toHaveBeenCalled()
+ expect(playlists.map((p) => [p.seq, p.pendingSongs, p.songs.length])).toEqual([['1', {}, 0], ['2', {}, 0]])
+
+ vi.mocked(fetch).mockClear()
+ vi.mocked(parseSongList).mockReturnValueOnce([song(1)]).mockReturnValueOnce([])
+ const detail = await extractAll('123', { type: 'songs', playlists: [playlists[1]] })
+ expect(detail.playlists).toEqual([{ seq: '2', title: '다음 목록', songCount: 1, songs: [song(1)] }])
+ expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual([
+  '/mymusic/playlist/mymusicplaylistview_listSong.htm?plylstSeq=2',
+  '/mymusic/playlist/mymusicplaylistview_listPagingSong.htm?plylstSeq=2&startIndex=51&pageSize=50',
+ ])
 })

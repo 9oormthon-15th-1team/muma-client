@@ -1,4 +1,4 @@
-import type { ExtractResult, Playlist, Song } from './types'
+import type { ExtractResult, Playlist, PlaylistRead, Song } from './types'
 
 // 지니 마이뮤직의 플레이리스트를 읽는다. 지니 도메인(콘텐츠 스크립트)에서 로그인 쿠키로 요청한다.
 // 목록: /myMusic/myMusicPlayList, 곡: /myMusic/myfolder?mxnm=목록ID, 둘 다 pg로 페이지를 넘긴다.
@@ -119,16 +119,31 @@ async function readPages<T>(path: (page: number) => string, parse: (html: string
   throw new Error('PLAYLIST_TOO_LARGE')
 }
 
-export async function extractAllFromGenie(): Promise<ExtractResult> {
+async function fetchPlaylistRefs() {
   const first = await fetchText('/myMusic/myMusicPlayList')
   if (!isGenieLoggedIn(first)) throw new Error('NOT_LOGGED_IN')
-  const refs = await readPages((page) => `/myMusic/myMusicPlayList?pg=${page}`, parseGeniePlaylists, (ref) => ref.seq, first)
+  return readPages((page) => `/myMusic/myMusicPlayList?pg=${page}`, parseGeniePlaylists, (ref) => ref.seq, first)
+}
+
+export async function extractAllFromGenie(read?: PlaylistRead): Promise<ExtractResult> {
+  const refs = read?.type === 'songs'
+    ? read.playlists.map(({ seq, title, pendingSongs }) => ({ seq, title, songCount: pendingSongs?.expectedCount }))
+    : await fetchPlaylistRefs()
   if (refs.length === 0) throw new Error('PLAYLIST_LIST_EMPTY')
+  const extractedAt = new Date().toISOString()
+  if (read?.type === 'list') {
+    return {
+      extractedAt,
+      playlists: refs.map(({ seq, title, songCount }) => ({
+        seq, title, songCount: 0, songs: [], pendingSongs: { expectedCount: songCount }, platform: 'GENIE',
+      })),
+    }
+  }
   const playlists: Playlist[] = []
   for (const ref of refs) {
-    const songs = await readPages((page) => `/myMusic/myfolder?mxnm=${ref.seq}&pg=${page}`, parseGenieSongs, (song) => song.songId)
+    const songs = await readPages((page) => `/myMusic/myfolder?mxnm=${encodeURIComponent(ref.seq)}&pg=${page}`, parseGenieSongs, (song) => song.songId)
     if (ref.songCount !== undefined && songs.length !== ref.songCount) throw new Error('SONG_COUNT_MISMATCH')
     playlists.push({ seq: ref.seq, title: ref.title, songCount: songs.length, songs: songs.map((song, index) => ({ ...song, trackNo: index + 1 })), platform: 'GENIE' })
   }
-  return { playlists, extractedAt: new Date().toISOString() }
+  return { playlists, extractedAt }
 }

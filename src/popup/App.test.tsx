@@ -130,6 +130,86 @@ describe('곡 선택', () => {
  })
 })
 
+describe('곡을 나중에 가져오기', () => {
+ const pending = { seq: '1', title: '첫 목록', songCount: 0, songs: [], pendingSongs: {} }
+ const other = { ...pending, seq: '2', title: '다른 목록' }
+ const song = { songId: '9', trackNo: 1, title: '첫 곡', artist: '가수', album: '' }
+ const loaded = { seq: pending.seq, title: pending.title, songCount: 1, songs: [song] }
+
+ type Response = { ok: true; playlists: typeof loaded[] } | { ok: false; error: string }
+
+ function stubDraft(response: Response = { ok: true, playlists: [loaded] }, autoConfirm = false) {
+  const extracted = { extractedAt: 'new', playlists: [pending, other] }
+  const saved = { muma_auto_confirm_v2: autoConfirm, muma_draft_v2: { extracted, selected: { 'playlist:1': true, 'playlist:2': false } } }
+  const sendMessage = vi.fn(async ({ type }: { type: string }) => {
+   if (type === 'MUMA_PLAYLIST_SONGS') return response
+   if (type === 'MUMA_GOOGLE_AUTH') return { ok: true }
+   return { importing: false }
+  })
+  const set = vi.fn(async (value: object) => { Object.assign(saved, value) })
+  vi.stubGlobal('chrome', {
+   runtime: { sendMessage },
+   storage: { onChanged, local: { get: vi.fn(async () => saved), set, remove: vi.fn(async () => undefined) } },
+  })
+  vi.mocked(api).mockResolvedValue({ id: 'user' } as never)
+  vi.mocked(createJob).mockReset().mockResolvedValue({ id: 'match', kind: 'MATCH', status: 'QUEUED', createdAt: '', data: { items: [], targets: [] } })
+  return { sendMessage, set }
+ }
+
+ it('선택 화면에서 곡을 요청하지 않고 곡 찾기를 누르면 선택한 목록만 불러온다', async () => {
+  const { sendMessage } = stubDraft()
+  await act(async () => { root.render(<App />) })
+  expect(element.textContent).toContain('첫 목록')
+  expect(element.textContent).toContain('다른 목록')
+  expect(element.textContent).toContain('곡 수 확인 전')
+  expect(sendMessage.mock.calls).toEqual([[{ type: 'MUMA_IMPORT_STATUS' }]])
+  await click('곡 찾기')
+  expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_PLAYLIST_SONGS', platform: 'MELON', playlists: [pending] })
+  expect(createJob).toHaveBeenCalledWith('/matches', { tracks: [
+   { playlistId: '1', playlistTitle: '첫 목록', position: 1, songId: '9', platform: 'MELON', title: '첫 곡', artists: '가수', album: '' },
+  ] })
+ })
+
+ it('펼쳐서 불러온 곡의 선택을 저장하고 곡 찾기에서 다시 불러오지 않는다', async () => {
+  const { sendMessage, set } = stubDraft()
+  await act(async () => { root.render(<App />) })
+  await act(async () => element.querySelector<HTMLButtonElement>('[aria-label="첫 목록 곡 목록 펼치기"]')!.click())
+  expect(button('첫 곡')).toBeDefined()
+  expect(set).toHaveBeenLastCalledWith({ muma_draft_v2: {
+   extracted: { extractedAt: 'new', playlists: [loaded, other] },
+   selected: { '1:1:9': true, 'playlist:2': false },
+  } })
+  await click('곡 찾기')
+  expect(sendMessage.mock.calls.filter(([message]) => message.type === 'MUMA_PLAYLIST_SONGS')).toHaveLength(1)
+  expect(createJob).toHaveBeenCalledTimes(1)
+ })
+
+ it('자동 이전에서도 선택한 목록의 곡을 불러온 뒤 이전을 요청한다', async () => {
+  const { sendMessage } = stubDraft(undefined, true)
+  await act(async () => { root.render(<App />) })
+  await click('YouTube Music으로 옮기기')
+  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual([
+   'MUMA_IMPORT_STATUS', 'MUMA_PLAYLIST_SONGS', 'MUMA_GOOGLE_AUTH',
+  ])
+  expect(sendMessage).toHaveBeenLastCalledWith({
+   type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube',
+   next: { type: 'move', body: { tracks: [
+    { playlistId: '1', playlistTitle: '첫 목록', position: 1, songId: '9', platform: 'MELON', title: '첫 곡', artists: '가수', album: '' },
+   ] } },
+  })
+ })
+
+ it('곡을 불러오지 못하면 선택 화면을 유지하고 검색을 접수하지 않는다', async () => {
+  const { set } = stubDraft({ ok: false, error: '곡 요청 실패' })
+  await act(async () => { root.render(<App />) })
+  await click('곡 찾기')
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('곡 요청 실패')
+  expect(button('곡 찾기')?.disabled).toBe(false)
+  expect(set).not.toHaveBeenCalled()
+  expect(createJob).not.toHaveBeenCalled()
+ })
+})
+
 describe('다시 가져오기', () => {
  it('가져오는 중에 다시 열면 지난 작업 대신 진행 화면을 보여 주고, 끝나면 새 목록으로 바꾼다', async () => {
   vi.mocked(chrome.runtime.sendMessage).mockResolvedValue({ importing: true } as never)

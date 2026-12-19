@@ -19,6 +19,8 @@ export interface Playlist {
   title: string
   songCount: number
   songs: Song[]
+  /** 목록만 읽은 상태. 곡 수가 목록 페이지에 있으면 함께 보관한다. */
+  pendingSongs?: { expectedCount?: number }
   /** 없으면 멜론에서 가져온 목록이다 */
   platform?: SourcePlatform
 }
@@ -190,9 +192,12 @@ export interface CheckMelonSessionRequest {
   memberKey?: string
 }
 
+export type PlaylistRead = { type: 'list' } | { type: 'songs'; playlists: Playlist[] }
+
 export interface ExtractAllRequest {
   type: 'EXTRACT_ALL'
   memberKey?: string
+  read?: PlaylistRead
 }
 
 export type ContentRequest = CheckMelonSessionRequest | ExtractAllRequest
