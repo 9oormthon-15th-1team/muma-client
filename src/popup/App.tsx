@@ -361,7 +361,7 @@ export function App() {
           processingCount={waiting}
           progress={total ? ((total - waiting) / total) * 100 : 0}
           title={matching ? 'YouTube Music에서 찾는 중이에요' : 'YouTube Music으로 옮기는 중이에요'}
-          subtitle={matching ? '선택한 곡과 같은 노래를 검색하고 있어요.' : '비공개 플레이리스트에 곡을 추가하고 있어요.'}
+          subtitle={matching ? '선택한 곡과 같은 노래를 검색하고 있어요.' : '플레이리스트에 곡을 추가하고 있어요.'}
           doneLabel={matching ? '검색 완료' : '추가 완료'}
           found={matching ? items.filter((i) => i.videoId && i.state !== 'PENDING') : undefined}
           footer={!matching && <PrimaryButton variant="outline" disabled={busy} onClick={() => void run(() => update('cancel'))}>이전 중단</PrimaryButton>}

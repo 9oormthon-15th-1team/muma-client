@@ -31,6 +31,7 @@ it('renders actual additions rather than the number selected', async () => {
 
 const button = (text: string) => [...element.querySelectorAll('button')].find(b => b.textContent?.includes(text))!
 const click = (text: string) => act(async () => button(text).click())
+const label = (text: string) => element.querySelector<HTMLButtonElement>(`[aria-label="${text}"]`)!
 
 describe('검색이 끝난 작업', () => {
  const source = (position: number, title: string) => ({ playlistId: '1', playlistTitle: '목록', position, songId: String(position), platform: 'MELON', title, artists: '가수', album: '' })
@@ -58,17 +59,26 @@ describe('검색이 끝난 작업', () => {
  })
  it('추천 곡은 자동 선택하고 추천이 없는 곡은 제외한 채 바로 옮길 수 있다', async () => {
   await open({})
-  expect(button('자동 선택').textContent).toBe('자동 선택 2곡')
-  expect(button('찾지 못한 곡').textContent).toBe('찾지 못한 곡 2곡')
+  expect(button('찾은 곡').textContent).toBe('찾은 곡 1')
+  expect(button('찾지 못한 곡').textContent).toBe('찾지 못한 곡 3')
   expect(button('AI 추천으로 곡 확정하기')).toBeUndefined()
-  // 추천 표시는 서버가 확신하지 못한 곡에만 붙고, 그 곡이 먼저 나온다.
+  // 후보가 하나뿐인 곡도 펼쳐서 무엇을 찾았는지 볼 수 있다.
+  expect(label('자동 곡 후보 보기')).not.toBeNull()
+  expect(element.textContent).not.toContain('비슷한 곡')
+  await click('찾지 못한 곡')
+  expect(element.textContent).toContain('확인이 필요한 곡 · 2곡')
+  expect(element.textContent).toContain('후보가 없는 곡 · 1곡')
+  // 후보가 없는 곡은 고르거나 펼칠 수 없다.
+  expect(button('없는 곡')).toBeUndefined()
+  expect(label('없는 곡 후보 보기')).toBeNull()
+  await act(async () => label('비슷한 곡 후보 보기').click())
+  // 추천 표시는 서버가 확신하지 못한 곡에만 붙는다.
   const badges = [...element.querySelectorAll('span')].filter((s) => s.textContent === '추천')
   expect(badges).toHaveLength(1)
   expect(badges[0].closest('button')?.textContent).toContain('비슷한 곡')
-  expect(element.textContent!.indexOf('비슷한 곡')).toBeLessThan(element.textContent!.indexOf('자동 곡'))
   expect(sendMessage).toHaveBeenCalledTimes(1)
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_IMPORT_STATUS' })
-  expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요.')
+  expect(element.textContent).toContain('2곡을 플레이리스트로 옮길게요')
   await click('YouTube Music으로 옮기기')
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: { type: 'transfer', body: { matchId: 'job', selections: [
    { key: '1:1:1', videoId: 'a', skip: false, reviewed: false }, { key: '1:2:2', videoId: 'b', skip: false, reviewed: false }, { key: '1:3:3', videoId: null, skip: true, reviewed: false },
@@ -82,8 +92,10 @@ describe('검색이 끝난 작업', () => {
   job.data.items.push(copy)
   try {
    await open({})
-   expect(button('자동 선택').textContent).toBe('자동 선택 2곡')
-   await act(async () => [...element.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.startsWith('다른 곡'))!.click())
+   expect(button('찾은 곡').textContent).toBe('찾은 곡 1')
+   await click('찾지 못한 곡')
+   await act(async () => label('비슷한 곡 후보 보기').click())
+   await click('다른 곡')
    await click('YouTube Music으로 옮기기')
    const sent = sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: { key: string; videoId: string | null }[] } } }
    expect(sent.next.body.selections.filter((s) => s.key.endsWith(':2')).map(({ key, videoId }) => [key, videoId])).toEqual([['1:2:2', 'c'], ['2:1:2', 'c']])
@@ -94,9 +106,10 @@ describe('검색이 끝난 작업', () => {
  it('찾지 못한 곡도 후보를 고르면 함께 옮긴다', async () => {
   await open({})
   await click('찾지 못한 곡')
-  expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요.')
+  expect(element.textContent).toContain('2곡을 플레이리스트로 옮길게요')
+  await click('못 찾은 곡')
   await click('엉뚱한 곡')
-  expect(element.textContent).toContain('3곡을 비공개 목록으로 옮길게요.')
+  expect(element.textContent).toContain('3곡을 플레이리스트로 옮길게요')
   await click('YouTube Music으로 옮기기')
   const body = (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body
   expect(body.selections[3]).toEqual({ key: '1:4:4', videoId: 'd', skip: false, reviewed: true })
@@ -106,8 +119,39 @@ describe('검색이 끝난 작업', () => {
   expect(element.textContent).toContain('옮길 곡이 없어요')
   expect(button('YouTube Music으로 옮기기').disabled).toBe(true)
  })
+ describe('곡의 선택을 풀면', () => {
+  const pressed = (text: string) => button(text).getAttribute('aria-pressed')
+  const selection = async (index: number) => {
+   await click('YouTube Music으로 옮기기')
+   return (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body.selections[index]
+  }
+  it('그 곡을 옮기지 않고, 다시 넣어도 직접 확인한 곡으로 보내지 않는다', async () => {
+   await open({})
+   expect(element.textContent).not.toContain('선택 안 함')
+   await click('자동 곡')
+   expect(pressed('자동 곡')).toBe('false')
+   expect(element.textContent).toContain('1곡을 플레이리스트로 옮길게요')
+   expect(await selection(0)).toEqual({ key: '1:1:1', videoId: null, skip: true, reviewed: false })
+   await click('자동 곡')
+   expect(pressed('자동 곡')).toBe('true')
+   expect(await selection(0)).toEqual({ key: '1:1:1', videoId: 'a', skip: false, reviewed: false })
+  })
+  it('펼친 후보를 다시 눌러도 풀리고, 다시 넣으면 마지막에 고른 후보로 돌아간다', async () => {
+   await open({})
+   await click('찾지 못한 곡')
+   await act(async () => label('비슷한 곡 후보 보기').click())
+   await click('다른 곡')
+   await click('다른 곡')
+   expect(pressed('비슷한 곡')).toBe('false')
+   expect(await selection(1)).toMatchObject({ videoId: null, skip: true })
+   await click('비슷한 곡')
+   expect(await selection(1)).toEqual({ key: '1:2:2', videoId: 'c', skip: false, reviewed: true })
+  })
+ })
  it('사용자가 직접 고른 후보는 확인한 곡으로 보낸다', async () => {
   await open({})
+  await click('찾지 못한 곡')
+  await act(async () => label('비슷한 곡 후보 보기').click())
   await click('다른 곡')
   await click('YouTube Music으로 옮기기')
   const body = (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body
@@ -120,8 +164,13 @@ describe('검색이 끝난 작업', () => {
  ])('%s에 맞춰 다시 이전하는 경우를 안내한다', async (_name, target, repeated) => {
   await open({}, [target])
   expect(element.textContent?.includes('‘목록’의 이전 기록이 있어요.')).toBe(repeated)
-  expect(element.textContent?.includes('새 비공개 목록이 만들어져요.')).toBe(repeated)
+  expect(element.textContent?.includes('새 플레이리스트가 만들어져요.')).toBe(repeated)
   expect(button('YouTube Music으로 옮기기').disabled).toBe(false)
+ })
+ it('이전 기록 안내를 닫을 수 있다', async () => {
+  await open({}, [{ sourceId: '1', title: '목록', remoteId: 'previous' }])
+  await act(async () => element.querySelector<HTMLButtonElement>('[aria-label="안내 닫기"]')!.click())
+  expect(element.textContent).not.toContain('이전 기록이 있어요.')
  })
 })
 
