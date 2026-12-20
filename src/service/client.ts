@@ -3,12 +3,14 @@ import { errorCode, track } from '../lib/analytics'
 // 예전 작업에는 곡 ID가 melonSongId로, 서비스 없이 저장돼 있다.
 export interface Source { playlistId: string; playlistTitle: string; position: number; songId?: string; melonSongId?: string; platform?: SourcePlatform; title: string; artists: string; album: string; durationSeconds?: number; key?: string }
 export interface Candidate { videoId: string; title: string; artists: { name: string }[] }
-export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string }
-export interface Job { id: string; kind: string; status: string; createdAt: string; data: { items: Item[]; targets: { sourceId: string; title: string; remoteId?: string }[]; error?: string } }
+export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string; /** 곡의 썸네일로 쓰는 앨범 표지의 ID */ thumbnail?: string | null }
+export interface Job { id: string; kind: string; status: string; createdAt: string; data: { items: Item[]; targets: { sourceId: string; title: string; remoteId?: string }[]; error?: string; /** 곡이 바뀔 때마다 느는 번호 */ revision?: number } }
+/** 최근 내역에 쓰는 요약. 곡과 후보는 담겨 있지 않다 */
+export interface JobSummary { id: string; kind: string; status: string; createdAt: string; tracks: number; targets: Job['data']['targets'] }
 const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 /** 검색이 끝나면 이어서 이전할 작업. retried는 검색에 실패한 곡을 이미 한 번 다시 찾았다는 뜻이다 */
 export interface Move { matchId: string; retried?: boolean }
-export const isRunning = (job?: Job) => !!job && ['QUEUED', 'RUNNING'].includes(job.status)
+export const isRunning = (job?: Pick<Job, 'status'>) => !!job && ['QUEUED', 'RUNNING'].includes(job.status)
 /** 사용자가 고르지 않은 곡에 적용할 선택. 서버가 고른 곡을 옮기고, 고르지 못한 곡은 빈 문자열로 제외한다 */
 export const defaultChoice = (item: Item) => item.videoId ?? ''
 // 서버가 고른 곡을 그대로 옮기고, 고르지 못한 곡은 제외한다.
@@ -18,6 +20,8 @@ export const platformPrefix = (platform?: SourcePlatform) => (platform && platfo
 export const itemKey = (s: Source) => `${platformPrefix(s.platform)}${s.playlistId}:${s.position}:${s.songId ?? s.melonSongId}`
 /** 목록과 위치가 달라도 같은 곡이면 같은 값 */
 export const songKey = (s: Source) => `${platformPrefix(s.platform)}${s.songId ?? s.melonSongId}`
+/** 서버가 저장해 둔 썸네일 이미지의 주소 */
+export const thumbnailUrl = (id: string) => `${base}/api/v1/thumbnails/${id}`
 export class ApiError extends Error { constructor(public status: number, code: string) { super(code) } }
 export async function api<T>(path: string, method = 'GET', body?: unknown, requestKey?: string): Promise<T> {
   const saved = await chrome.storage.local.get('muma_session_v2')

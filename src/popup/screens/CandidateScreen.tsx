@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, defaultChoice, itemKey, platformPrefix, songKey, type Item, type Job } from '../../service/client'
-import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader } from '../../components/ui'
+import { defaultChoice, itemKey, platformPrefix, songKey, type Item } from '../../service/client'
+import { fetchSummaries } from '../../service/jobs'
+import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader, SongThumbnail } from '../../components/ui'
 
 interface CandidateScreenProps {
   items: Item[]
@@ -91,13 +92,14 @@ function TrackRow({ item, choice, onSelect }: {
   return (
     <li className="shrink-0">
       <div className="flex h-[var(--spacing-40)] items-center gap-[var(--spacing-8)] px-[2px]">
-        {!selectable ? <div title={name} className="flex min-w-0 flex-1">{label}</div> : <button
+        {!selectable ? <div title={name} className="flex min-w-0 flex-1 items-center gap-[var(--spacing-12)]"><SongThumbnail id={item.thumbnail} />{label}</div> : <button
           aria-pressed={resolved}
           onClick={toggle}
           title={name}
           className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[var(--spacing-12)] border-none bg-transparent p-0 text-left"
         >
           <CheckCircle checked={resolved} />
+          <SongThumbnail id={item.thumbnail} />
           {label}
         </button>}
         {item.state === 'NOT_FOUND' && <span className="shrink-0 text-caption text-[var(--color-text-inverse-2)]">검색 결과 없음</span>}
@@ -142,8 +144,8 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
 
   useEffect(() => {
     let current = true
-    void api<Job[]>('/transfers').then((jobs) => {
-      const ids = jobs.flatMap((job) => job.data.targets.filter((target) => target.remoteId).map((target) => target.sourceId))
+    void fetchSummaries('TRANSFER').then((jobs) => {
+      const ids = jobs.flatMap((job) => job.targets.filter((target) => target.remoteId).map((target) => target.sourceId))
       if (current) setPreviousPlaylists(new Set(ids))
     }).catch(() => {})
     return () => { current = false }

@@ -47,7 +47,7 @@ describe('검색이 끝난 작업', () => {
   sendMessage.mockClear()
   vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { set: vi.fn(async () => undefined), get: vi.fn(async () => ({ muma_active_v2: { id: 'job', kind: 'MATCH' }, ...saved })) } } })
   vi.mocked(api).mockImplementation(async path => {
-   if (path === '/transfers') return [{ data: { targets: previousTargets } }] as never
+   if (path === '/transfers?summary=true') return [{ targets: previousTargets }] as never
    return (path === '/me' ? { id: 'user' } : job) as never
   })
   await act(async () => { root.render(<App />) })
@@ -177,7 +177,7 @@ describe('검색이 끝난 작업', () => {
 describe('검색 중인 작업', () => {
  const item = (position: number, title: string, state: string) => ({ source: { playlistId: '1', playlistTitle: '목록', position, songId: String(position), platform: 'MELON', title, artists: '가수', album: '' }, state, candidates: [], ...(state === 'AUTO_SELECTED' ? { videoId: `v${position}` } : {}) })
  const job = (...items: object[]) => ({ id: 'job', kind: 'MATCH', status: 'RUNNING', data: { targets: [], items } })
- const titles = () => [...element.querySelectorAll('[aria-label="찾은 곡"] li')].map((li) => li.firstElementChild!.textContent)
+ const titles = () => [...element.querySelectorAll('[aria-label="찾은 곡"] li')].map((li) => li.querySelector('.text-body-small-bold')!.textContent)
  const open = async (...responses: object[]) => {
   vi.useFakeTimers()
   vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { set: vi.fn(async () => undefined), get: vi.fn(async () => ({ muma_active_v2: { id: 'job', kind: 'MATCH' } })) } } })
@@ -208,6 +208,51 @@ describe('검색 중인 작업', () => {
   await wait(20_000)
   expect(fast).toBeGreaterThanOrEqual(28)
   expect(requests() - opened - fast).toBeLessThanOrEqual(11)
+ })
+})
+
+describe('바뀐 곡만 받기', () => {
+ const source = (n: number) => ({ playlistId: '1', playlistTitle: '목록', position: n, songId: String(n), title: `곡 ${n}`, artists: '가수' })
+ const thumbnail = 'a'.repeat(64)
+ afterEach(() => { vi.useRealTimers() })
+ it('진행 중에는 마지막 번호 뒤에 바뀐 곡만 받아 화면에 합친다', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({ muma_active_v2: { id: 'job', kind: 'MATCH' } })) } } })
+  const reply = (revision: number, ...items: object[]) => ({ id: 'job', kind: 'MATCH', status: 'RUNNING', data: { items, targets: [], revision } })
+  const replies: Record<string, object> = {
+   '/me': { id: 'user' },
+   '/matches/job': reply(1, { source: source(1), state: 'AUTO_SELECTED', videoId: 'a', candidates: [] }, { source: source(2), state: 'PENDING', candidates: [] }),
+   '/matches/job?since=1': reply(2, { source: source(2), state: 'AUTO_SELECTED', videoId: 'b', candidates: [], thumbnail }),
+   '/matches/job?since=2': reply(2),
+  }
+  vi.mocked(api).mockReset().mockImplementation(async path => replies[path] as never)
+  await act(async () => { root.render(<App />) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+  expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(['/me', '/matches/job', '/matches/job?since=1', '/matches/job?since=2'])
+  expect(element.textContent).toContain('곡 1')
+  expect(element.textContent).toContain('곡 2')
+  // 표지는 그 곡에만 보이고, 화면 기록에는 담기지 않는다.
+  const covers = [...element.querySelectorAll<HTMLImageElement>('[aria-label="찾은 곡"] img')]
+  expect(covers.map((image) => image.src)).toEqual([expect.stringMatching(new RegExp(`/api/v1/thumbnails/${thumbnail}$`))])
+  expect(covers[0].classList.contains('amp-block')).toBe(true)
+  await act(async () => { covers[0].dispatchEvent(new Event('error')) })
+  expect(element.querySelector('[aria-label="찾은 곡"] img')).toBeNull()
+ })
+ it('최근 내역은 요약으로 보여 주고, 누른 작업만 전체를 받는다', async () => {
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { set: vi.fn(async () => undefined), get: vi.fn(async () => ({})) } } })
+  const replies: Record<string, object> = {
+   '/me': { id: 'user' },
+   '/transfers?summary=true': [{ id: 'moved', kind: 'TRANSFER', status: 'COMPLETED', createdAt: '2026-12-20T00:00:00Z', tracks: 120, targets: [] }],
+   '/matches?summary=true': [],
+   '/transfers/moved': { id: 'moved', kind: 'TRANSFER', status: 'COMPLETED', data: { items: [{ source: source(1), state: 'ADDED' }], targets: [], revision: 3 } },
+  }
+  vi.mocked(api).mockReset().mockImplementation(async path => replies[path] as never)
+  await act(async () => { root.render(<App />) })
+  await click('최근 내역')
+  expect(element.textContent).toContain('이전 · 120곡')
+  expect(api).not.toHaveBeenCalledWith('/transfers/moved')
+  await click('이전 · 120곡')
+  expect(element.textContent).toContain('실제 추가 1곡')
  })
 })
 
@@ -501,7 +546,7 @@ describe('계정 관리', () => {
   ask.mockReset()
   vi.stubGlobal('confirm', ask)
   vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({})), clear: vi.fn(async () => undefined) } } })
-  vi.mocked(api).mockReset().mockImplementation(async (path, method = 'GET') => (path === '/transfers' && method === 'GET' ? [{ id: 'move', status }] : { id: 'user' }) as never)
+  vi.mocked(api).mockReset().mockImplementation(async (path, method = 'GET') => (path === '/transfers?summary=true' && method === 'GET' ? [{ id: 'move', status }] : { id: 'user' }) as never)
   await act(async () => { root.render(<App />) })
   await click('계정 관리')
  }
