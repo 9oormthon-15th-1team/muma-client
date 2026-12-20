@@ -135,6 +135,14 @@ describe('지니에서 모두 가져오기', () => {
     await expect(extractAllFromGenie()).rejects.toThrow('SONG_COUNT_MISMATCH')
   })
 
+  it('고른 목록 중 곡 수가 맞지 않는 목록만 빼고 돌려준다', async () => {
+    pages['/myMusic/myfolder?mxnm=7&pg=1'] = songPage([songRow('1', '첫 곡')])
+    pages['/myMusic/myfolder?mxnm=8&pg=1'] = songPage([songRow('2', '둘째 곡')])
+    const pending = (seq: string, expectedCount: number) => ({ seq, title: seq, songCount: 0, songs: [], pendingSongs: { expectedCount } })
+    const { playlists } = await extractAllFromGenie({ type: 'songs', playlists: [pending('7', 2), pending('8', 1)] })
+    expect(playlists.map((p) => p.seq)).toEqual(['8'])
+  })
+
   it('플레이리스트가 하나도 없으면 PLAYLIST_LIST_EMPTY로 멈춘다', async () => {
     pages['/myMusic/myMusicPlayList'] = playlistPage([])
     await expect(extractAllFromGenie()).rejects.toThrow('PLAYLIST_LIST_EMPTY')
