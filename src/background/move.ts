@@ -1,8 +1,11 @@
 import { api, ApiError, createJob, isRunning, selectionsOf, type Job, type Move } from '../service/client'
+import { fetchJob, refreshJob } from '../service/jobs'
 
 const POLL_MS = 3_000
 // 서비스 워커가 종료되면 함께 사라진다. 이어서 할 이전은 저장소의 muma_move_v2로 안다.
 let working = false
+// 바뀐 곡만 이어서 받도록 기억해 둔 작업
+let known: Job | undefined
 
 const savedMove = async (): Promise<Move | undefined> => (await chrome.storage.local.get('muma_move_v2')).muma_move_v2
 
@@ -12,14 +15,14 @@ async function stop(notice?: string) {
 }
 
 async function advance(move: Move) {
-  const path = `/matches/${move.matchId}`
-  const job = await api<Job>(path)
+  const job = known?.id === move.matchId ? await refreshJob(known) : await fetchJob('MATCH', move.matchId)
+  known = job
   if (isRunning(job)) return
   if (job.status !== 'COMPLETED') return stop()
   if (!move.retried && job.data.items.some((i) => i.state === 'SEARCH_FAILED')) {
     await chrome.storage.local.set({ muma_move_v2: { ...move, retried: true } })
     // 다시 검색하지 못해도 찾은 곡은 옮긴다.
-    await api(`${path}/retry`, 'POST').catch(() => {})
+    await api(`/matches/${move.matchId}/retry`, 'POST').catch(() => {})
     return
   }
   const selections = selectionsOf(job)
@@ -43,5 +46,6 @@ export async function finishMove(): Promise<void> {
     }
   } finally {
     working = false
+    known = undefined
   }
 }

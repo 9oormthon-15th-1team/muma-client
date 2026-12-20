@@ -1,11 +1,11 @@
-import type { Job } from '../../service/client'
+import type { JobSummary } from '../../service/client'
 import { ScreenLayout, ScreenHeader, IconPlaylist, IconSong } from '../../components/ui'
 
 interface HistoryScreenProps {
-  jobs: Job[]
+  jobs: JobSummary[]
   labels: Record<string, string>
   onBack: () => void
-  onOpen: (job: Job) => void
+  onOpen: (job: JobSummary) => void
 }
 
 export function HistoryScreen({ jobs, labels, onBack, onOpen }: HistoryScreenProps) {
@@ -23,7 +23,7 @@ export function HistoryScreen({ jobs, labels, onBack, onOpen }: HistoryScreenPro
             {job.kind === 'MATCH' ? <IconSong /> : <IconPlaylist />}
             <span className="flex flex-1 flex-col">
               <span className="text-body-small-bold text-[var(--color-text-inverse)]">
-                {job.kind === 'MATCH' ? '검색' : '이전'} · {job.data.items.length}곡
+                {job.kind === 'MATCH' ? '검색' : '이전'} · {job.tracks}곡
               </span>
               <span className="text-caption text-[var(--color-text-inverse-2)]">{new Date(job.createdAt).toLocaleString()}</span>
             </span>

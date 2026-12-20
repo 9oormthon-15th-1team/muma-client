@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from 'react'
 import type { TargetPlatform } from '../../lib/types'
 import { PLATFORM_LABELS } from '../../lib/platform'
-import { ScreenLayout, ScreenHeader, StatCard } from '../../components/ui'
+import { ScreenLayout, ScreenHeader, SongThumbnail, StatCard } from '../../components/ui'
 import { songKey, type Item } from '../../service/client'
 
 interface MatchingScreenProps {
@@ -36,9 +36,12 @@ function FoundSongs({ items }: { items: Item[] }) {
   return (
     <ul aria-label="찾은 곡" className="scroll-area flex min-h-0 flex-1 list-none flex-col gap-[var(--spacing-8)]">
       {recent.map(({ item, key }) => (
-        <li key={key} className="flex shrink-0 flex-col rounded-[var(--radius-12)] bg-[var(--color-glass)] px-[var(--spacing-16)] py-[var(--spacing-8)]">
-          <span className="break-words text-body-small-bold text-[var(--color-text-inverse)]">{item.source.title}</span>
-          <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{item.source.artists}</span>
+        <li key={key} className="flex shrink-0 items-center gap-[var(--spacing-12)] rounded-[var(--radius-12)] bg-[var(--color-glass)] px-[var(--spacing-16)] py-[var(--spacing-8)]">
+          <SongThumbnail id={item.thumbnail} />
+          <span className="flex min-w-0 flex-col">
+            <span className="break-words text-body-small-bold text-[var(--color-text-inverse)]">{item.source.title}</span>
+            <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{item.source.artists}</span>
+          </span>
         </li>
       ))}
     </ul>
