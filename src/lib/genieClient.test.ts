@@ -56,6 +56,15 @@ describe('지니 페이지 읽기', () => {
     }])
   })
 
+  it('앨범 표지가 있으면 주소를 완성해 읽고, 표지가 아닌 주소는 버린다', () => {
+    const cover = (src: string) => parseGenieSongs(songPage([songRow('1', '곡').replace('<td class="info">', `<td><a href="#" class="cover"><img src="${src}"></a></td><td class="info">`)]))[0].coverUrl
+    const url = 'https://image.genie.co.kr/Y/IMAGE/IMG_ALBUM/080/921/195/80921195_1_600x600.JPG'
+    expect(cover('/Y/IMAGE/IMG_ALBUM/080/921/195/80921195_1_600x600.JPG')).toBe(url)
+    expect(cover('//image.genie.co.kr/Y/IMAGE/IMG_ALBUM/080/921/195/80921195_1_600x600.JPG?v=1')).toBe(url)
+    expect(cover('/imageg/web/common/blank_140.gif')).toBeUndefined()
+    expect(cover('https://example.com/Y/IMAGE/IMG_ALBUM/a.JPG')).toBeUndefined()
+  })
+
   it('제목 링크 안의 19금·TITLE 표시는 제목에서 뺀다', () => {
     // 실제 지니 페이지의 표시 구조
     const marks = '<span class="icon icon-title">TITLE</span> <span class="icon icon-19">19<span class="hide">금</span></span> <span class="t_point"></span>'

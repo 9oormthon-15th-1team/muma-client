@@ -3,7 +3,7 @@ import { errorCode, track } from '../lib/analytics'
 // 예전 작업에는 곡 ID가 melonSongId로, 서비스 없이 저장돼 있다.
 export interface Source { playlistId: string; playlistTitle: string; position: number; songId?: string; melonSongId?: string; platform?: SourcePlatform; title: string; artists: string; album: string; durationSeconds?: number; key?: string }
 export interface Candidate { videoId: string; title: string; artists: { name: string }[] }
-export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string; /** 곡의 썸네일로 쓰는 앨범 표지의 ID */ thumbnail?: string | null }
+export interface Item { source: Source; state: string; candidates: Candidate[]; videoId?: string; error?: string; /** 곡의 썸네일로 쓰는 앨범 표지의 ID */ thumbnail?: string | null; /** 그 표지를 받을 수 없을 때 쓸 ID */ fallbackThumbnail?: string | null }
 export interface Job { id: string; kind: string; status: string; createdAt: string; data: { items: Item[]; targets: { sourceId: string; title: string; remoteId?: string }[]; error?: string; /** 곡이 바뀔 때마다 느는 번호 */ revision?: number } }
 /** 최근 내역에 쓰는 요약. 곡과 후보는 담겨 있지 않다 */
 export interface JobSummary { id: string; kind: string; status: string; createdAt: string; tracks: number; targets: Job['data']['targets'] }

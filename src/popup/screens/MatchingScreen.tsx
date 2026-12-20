@@ -37,7 +37,7 @@ function FoundSongs({ items }: { items: Item[] }) {
     <ul aria-label="찾은 곡" className="scroll-area flex min-h-0 flex-1 list-none flex-col gap-[var(--spacing-8)]">
       {recent.map(({ item, key }) => (
         <li key={key} className="flex shrink-0 items-center gap-[var(--spacing-12)] rounded-[var(--radius-12)] bg-[var(--color-glass)] px-[var(--spacing-16)] py-[var(--spacing-8)]">
-          <SongThumbnail id={item.thumbnail} />
+          <SongThumbnail item={item} />
           <span className="flex min-w-0 flex-col">
             <span className="break-words text-body-small-bold text-[var(--color-text-inverse)]">{item.source.title}</span>
             <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{item.source.artists}</span>

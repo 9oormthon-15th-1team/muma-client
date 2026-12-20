@@ -6,6 +6,8 @@ export interface Song {
   album: string
   artistIds?: string
   albumId?: string
+  /** 앨범 표지의 주소. 지니 목록에만 있고, 멜론은 앨범 ID로 서버가 찾는다 */
+  coverUrl?: string
   likes?: string
   songUrl?: string
   durationSeconds?: number

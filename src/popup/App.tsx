@@ -313,6 +313,9 @@ export function App() {
       artists: s.artist,
       album: s.album,
       ...(s.durationSeconds !== undefined ? { durationSeconds: s.durationSeconds } : {}),
+      // 서버가 곡의 썸네일로 쓸 앨범 표지를 찾는 데 쓴다.
+      ...(s.albumId && /^\d+$/.test(s.albumId) ? { albumId: s.albumId } : {}),
+      ...(s.coverUrl ? { coverUrl: s.coverUrl } : {}),
     })))
     .filter((s) => selected[itemKey(s)])
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { defaultChoice, itemKey, platformPrefix, songKey, type Item } from '../../service/client'
 import { fetchSummaries } from '../../service/jobs'
 import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader, SongThumbnail } from '../../components/ui'
@@ -16,6 +16,8 @@ interface CandidateScreenProps {
 }
 
 const PAGE_SIZE = 30
+// 곡마다 처음에 보여 주는 후보 수
+const SHOWN_CANDIDATES = 3
 
 function ChoiceRow({ title, detail, selected, recommended, onSelect }: {
   title: string; detail: string; selected: boolean; recommended?: boolean; onSelect: () => void
@@ -26,14 +28,14 @@ function ChoiceRow({ title, detail, selected, recommended, onSelect }: {
       onClick={onSelect}
       className="flex cursor-pointer items-center gap-[10px] border-none bg-transparent p-0 text-left"
     >
-      <CheckCircle checked={selected} />
-      <span className="flex min-w-0 flex-col">
+      <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-start gap-[var(--spacing-8)]">
           <span className={`min-w-0 break-words text-body-small-bold ${selected ? 'text-[var(--color-text-inverse)]' : 'text-[var(--color-text-warning)]'}`}>{title}</span>
           {recommended && <span className="shrink-0 rounded-[var(--radius-full)] bg-[rgba(255,111,33,0.2)] px-[var(--spacing-8)] text-caption text-[var(--color-brand-secondary)]">추천</span>}
         </span>
         <span className="break-words text-caption text-[var(--color-text-inverse-2)]">{detail}</span>
       </span>
+      <CheckCircle checked={selected} />
     </button>
   )
 }
@@ -59,70 +61,80 @@ function RepeatBubble({ titles, pointing, onClose }: { titles: string[]; pointin
   )
 }
 
-function TrackRow({ item, choice, onSelect }: {
-  item: Item; choice: string; onSelect: (videoId: string, picked?: boolean) => void
-}) {
-  const [expanded, setExpanded] = useState(false)
-  const { source, candidates } = item
-  const resolved = choice !== ''
-  // 곡을 뺐다가 다시 넣으면 마지막에 고른 후보로 되돌린다.
-  const lastChoice = useRef('')
-  if (choice) lastChoice.current = choice
-  const restorable = lastChoice.current || item.videoId
-  // 서버가 확신한 곡에는 추천 표시를 붙이지 않는다.
-  const recommended = item.state === 'REVIEW_REQUIRED' ? item.videoId : undefined
-  const selectable = candidates.length > 0
-  // 뺀 곡은 제목과 가수를 같은 정도로 흐리게 한다. 후보가 없는 곡은 무슨 곡인지 읽어야 하므로 제목만 흐리게 둔다.
-  const excluded = selectable && !resolved
-
-  function toggle() {
-    if (resolved) onSelect('')
-    else if (restorable) onSelect(restorable)
-    else setExpanded(!expanded)
-  }
-
-  const name = `${source.title} · ${source.artists}`
-  const label = (
-    <span className={`min-w-0 flex-1 truncate text-[12px] leading-[18px] font-semibold text-[var(--color-text-inverse-2)] ${excluded ? 'opacity-60' : ''}`}>
-      <span className={`text-[13px] font-bold ${selectable ? 'text-[var(--color-text-inverse)]' : ''}`}>{source.title}</span>
-      {' · '}{source.artists}
-    </span>
+/** 확인이 필요한 곡의 후보 목록. 고른 후보를 다시 누르면 선택을 풀고, 이 곡은 옮기지 않는다. */
+function CandidateList({ item, choice, onSelect }: TrackRowProps) {
+  const { candidates } = item
+  const [all, setAll] = useState(false)
+  // 이미 고른 후보가 가려지면 무엇을 골랐는지 알 수 없으므로 모두 보여 준다.
+  const chosenHidden = candidates.findIndex((c) => c.videoId === choice) >= SHOWN_CANDIDATES
+  const shown = all || chosenHidden ? candidates : candidates.slice(0, SHOWN_CANDIDATES)
+  return (
+    <div role="group" aria-label={`${item.source.title} 후보`} className="mb-[10px] mt-[3px] flex flex-col gap-[var(--spacing-16)] rounded-[var(--radius-12)] border-[0.2px] border-[rgba(0,0,0,0.2)] bg-[#4c514f] px-[var(--spacing-16)] py-[var(--spacing-12)]">
+      {shown.map((c) => (
+        <ChoiceRow key={c.videoId} title={c.title} detail={c.artists.map((a) => a.name).join(', ')} selected={choice === c.videoId} recommended={c.videoId === item.videoId} onSelect={() => (choice === c.videoId ? onSelect('') : onSelect(c.videoId, true))} />
+      ))}
+      {shown.length < candidates.length && (
+        <button
+          aria-label={`${item.source.title} 후보 ${candidates.length - shown.length}개 더 보기`}
+          onClick={() => setAll(true)}
+          className="cursor-pointer border-none bg-transparent p-0 text-left text-caption-bold text-[var(--color-brand-secondary)]"
+        >
+          후보 {candidates.length - shown.length}개 더 보기
+        </button>
+      )}
+    </div>
   )
+}
 
+interface TrackRowProps {
+  item: Item; choice: string; onSelect: (videoId: string, picked?: boolean) => void
+}
+
+function SongLabel({ item, dim, strong }: { item: Item; dim?: boolean; strong?: boolean }) {
+  const { source } = item
+  return (
+    <>
+      <SongThumbnail item={item} />
+      <span className={`flex min-w-0 flex-1 flex-col text-[var(--color-text-inverse-2)] ${dim ? 'opacity-60' : ''}`}>
+        <span className={`truncate text-[13px] leading-[20px] font-semibold ${strong ? 'text-[var(--color-text-inverse)]' : ''}`}>{source.title}</span>
+        <span className="mt-px truncate text-[12px] leading-[16px] font-normal">{source.artists}</span>
+      </span>
+    </>
+  )
+}
+
+/** 서버가 확신한 곡. 확정한 곡으로 보아 후보는 보여 주지 않고, 이번에 옮길지만 정한다. */
+function FoundRow({ item, choice, onSelect }: TrackRowProps) {
+  const { source } = item
+  const chosen = choice !== ''
   return (
     <li className="shrink-0">
-      <div className="flex h-[var(--spacing-40)] items-center gap-[var(--spacing-8)] px-[2px]">
-        {!selectable ? <div title={name} className="flex min-w-0 flex-1 items-center gap-[var(--spacing-12)]"><SongThumbnail id={item.thumbnail} />{label}</div> : <button
-          aria-pressed={resolved}
-          onClick={toggle}
-          title={name}
-          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[var(--spacing-12)] border-none bg-transparent p-0 text-left"
-        >
-          <CheckCircle checked={resolved} />
-          <SongThumbnail id={item.thumbnail} />
-          {label}
-        </button>}
+      <button
+        aria-pressed={chosen}
+        onClick={() => onSelect(chosen ? '' : defaultChoice(item))}
+        title={`${source.title} · ${source.artists}`}
+        className="flex h-[46px] w-full cursor-pointer items-center gap-[var(--spacing-12)] border-none bg-transparent px-[2px] py-0 text-left"
+      >
+        <SongLabel item={item} dim={!chosen} strong />
+        <CheckCircle checked={chosen} />
+      </button>
+    </li>
+  )
+}
+
+/** 사용자가 후보를 골라야 하는 곡이거나 후보가 없는 곡. 후보는 늘 펼쳐 둔다. */
+function MissingRow({ item, choice, onSelect }: TrackRowProps) {
+  const { source, candidates } = item
+  const selectable = candidates.length > 0
+  return (
+    <li className="shrink-0">
+      <div title={`${source.title} · ${source.artists}`} className="flex h-[46px] items-center gap-[var(--spacing-12)] px-[2px]">
+        {/* 뺀 곡은 제목과 가수를 같은 정도로 흐리게 한다. 후보가 없는 곡은 무슨 곡인지 읽어야 하므로 제목만 흐리게 둔다. */}
+        <SongLabel item={item} dim={selectable && choice === ''} strong={selectable} />
         {item.state === 'NOT_FOUND' && <span className="shrink-0 text-caption text-[var(--color-text-inverse-2)]">검색 결과 없음</span>}
         {item.state === 'SEARCH_FAILED' && <span className="shrink-0 text-caption text-[var(--color-text-inverse-2)]">검색 실패</span>}
-        {selectable && (
-          <button
-            aria-expanded={expanded}
-            aria-label={`${source.title} 후보 ${expanded ? '접기' : '보기'}`}
-            onClick={() => setExpanded(!expanded)}
-            className="flex size-[var(--size-icon-lg)] shrink-0 cursor-pointer items-center justify-end border-none bg-transparent p-0"
-          >
-            <img src="/assets/icon-chevron-small-up.svg" alt="" className={expanded ? '' : 'rotate-180'} />
-          </button>
-        )}
       </div>
-      {expanded && (
-        <div className="mb-[10px] mt-[2px] flex flex-col gap-[var(--spacing-16)] rounded-[var(--radius-12)] border-[0.2px] border-[rgba(0,0,0,0.2)] bg-[#4c514f] px-[var(--spacing-16)] py-[var(--spacing-12)]">
-          {candidates.map((c) => (
-            // 고른 후보를 다시 누르면 선택을 풀고, 이 곡은 옮기지 않는다.
-            <ChoiceRow key={c.videoId} title={c.title} detail={c.artists.map((a) => a.name).join(', ')} selected={choice === c.videoId} recommended={c.videoId === recommended} onSelect={() => (choice === c.videoId ? onSelect('') : onSelect(c.videoId, true))} />
-          ))}
-        </div>
-      )}
+      {selectable && <CandidateList item={item} choice={choice} onSelect={onSelect} />}
     </li>
   )
 }
@@ -132,7 +144,7 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
   const copies = new Map<string, Item[]>()
   for (const item of items) copies.set(songKey(item.source), [...(copies.get(songKey(item.source)) ?? []), item])
   const songs = [...copies.values()].map(([first]) => first)
-  // 서버가 확신한 곡만 찾은 곡이다. 비슷한 후보만 있는 곡은 추천 곡을 골라 둔 채 찾지 못한 곡에서 보여 준다.
+  // 서버가 확신한 곡만 찾은 곡이다. 비슷한 후보만 있는 곡은 추천 곡을 골라 둔 채 확인 필요 탭에서 보여 준다.
   const found = songs.filter((i) => i.state === 'AUTO_SELECTED')
   const uncertain = songs.filter((i) => i.state !== 'AUTO_SELECTED' && i.candidates.length > 0)
   const absent = songs.filter((i) => i.state !== 'AUTO_SELECTED' && i.candidates.length === 0)
@@ -166,8 +178,8 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
   const groups = tab === 'found'
     ? [{ label: '', count: found.length, items: visible }]
     : [
-        { label: '확인이 필요한 곡', count: uncertain.length, items: visible.filter((i) => i.candidates.length > 0) },
-        { label: '후보가 없는 곡', count: absent.length, items: visible.filter((i) => i.candidates.length === 0) },
+                          { label: '', count: uncertain.length, items: visible.filter((i) => i.candidates.length > 0) },
+        { label: '찾지 못한 곡', count: absent.length, items: visible.filter((i) => i.candidates.length === 0) },
       ].filter((group) => group.items.length > 0)
 
   function openTab(next: 'found' | 'missing') {
@@ -188,13 +200,13 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
       />
 
       <div className="flex shrink-0 gap-[var(--spacing-16)]">
-        {([['found', '찾은 곡', found.length], ['missing', '찾지 못한 곡', missing.length]] as const).map(([id, label, count]) => (
+        {([['found', '찾은 곡', found.length], ['missing', '확인 필요', missing.length]] as const).map(([id, label, count]) => (
           <button
             key={id}
             aria-pressed={tab === id}
             onClick={() => openTab(id)}
             className={`flex-1 cursor-pointer rounded-[var(--radius-12)] border py-[8px] text-[13px] leading-[22px] font-bold text-[var(--color-text-inverse)] ${
-              tab === id ? 'glass border-[var(--color-brand-primary)] bg-[var(--color-bg-secondary)]' : 'border-[var(--color-bg-secondary)] bg-transparent'
+              tab === id ? 'glass border-[var(--color-bg-secondary)] bg-[var(--color-bg-secondary)]' : 'border-[var(--color-bg-secondary)] bg-transparent'
             }`}
           >
             {label} {count}
@@ -202,23 +214,25 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
         ))}
       </div>
 
-      {/* 말풍선이 떠 있는 동안에는 마지막 곡이 가려지지 않게 아래를 비운다. */}
-      <div className={`scroll-area -mt-[10px]! flex min-h-0 flex-1 flex-col gap-[var(--spacing-12)] ${showRepeat ? 'pb-[var(--spacing-56)]!' : ''}`}>
+      {/* 스크롤바를 2px 더 오른쪽에 두어 목록과 6px 떨어뜨린다. 내용 폭은 아래 버튼과 같다.
+          말풍선이 떠 있는 동안에는 마지막 곡이 가려지지 않게 아래를 비운다. */}
+      <div className={`scroll-area -mt-[8px]! -mr-[12px]! pr-[6px]! flex min-h-0 flex-1 flex-col gap-[var(--spacing-12)] ${showRepeat ? 'pb-[var(--spacing-56)]!' : ''}`}>
         {shown.length === 0 && (
-          <p className="m-0 pt-[10px] text-body-small text-[var(--color-text-inverse-2)]">{tab === 'found' ? '찾은 곡이 없어요.' : '찾지 못한 곡이 없어요.'}</p>
+          <p className="m-0 pt-[10px] text-body-small text-[var(--color-text-inverse-2)]">{tab === 'found' ? '찾은 곡이 없어요.' : '확인이 필요한 곡이 없어요.'}</p>
         )}
         {groups.map((group) => (
           <section key={group.label} className="shrink-0">
-            {group.label && <h3 className="m-0 pt-[var(--spacing-8)] text-body-md-bold text-[var(--color-text-inverse)]">{group.label} <span className="font-normal">· {group.count}곡</span></h3>}
+            {group.label && <h3 className="m-0 pt-[var(--spacing-8)] pb-[2px] text-body-md-bold text-[var(--color-text-inverse)]">{group.label} <span className="font-normal">{group.count}곡</span></h3>}
             <ul className="m-0 flex list-none flex-col p-0">
-              {group.items.map((item) => (
-                <TrackRow key={itemKey(item.source)} item={item} choice={choiceOf(item)} onSelect={(videoId, picked) => choose(item, videoId, picked)} />
-              ))}
+              {group.items.map((item) => {
+                const Row = tab === 'found' ? FoundRow : MissingRow
+                return <Row key={itemKey(item.source)} item={item} choice={choiceOf(item)} onSelect={(videoId, picked) => choose(item, videoId, picked)} />
+              })}
             </ul>
           </section>
         ))}
         {shown.length > limit && (
-          <PrimaryButton variant="outline" onClick={() => setLimit(limit + PAGE_SIZE)}>
+          <PrimaryButton variant="outline" className="h-[36px]! text-[13px]!" onClick={() => setLimit(limit + PAGE_SIZE)}>
             {shown.length - limit}곡 더 보기
           </PrimaryButton>
         )}
