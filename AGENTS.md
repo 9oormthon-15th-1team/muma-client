@@ -44,7 +44,7 @@ feat/<작업 이름> → develop → main
 2. `develop`을 대상으로 PR을 만들고 CI가 통과하면 병합한다. `develop`과 `main`에 직접 푸시하지 않는다.
 3. 출시할 변경이 모이면 `develop` → `main` PR을 만든다. `main` 병합은 사용자가 요청할 때만 한다.
 
-**확장은 `main`에 병합해도 자동 배포되지 않는다.** `package.json`의 `version`을 올리고 `VITE_API_BASE_URL=https://api.muma.page pnpm zip`으로 만든 `muma-client.zip`을 Chrome 웹 스토어에 직접 올려 심사를 받는다. 반면 `muma-backend`와 `muma-web`은 `main`에 병합하면 운영에 자동 배포된다.
+**확장은 `main`에 병합해도 자동 배포되지 않는다.** `package.json`의 `version`을 올리고 `VITE_API_BASE_URL=https://api.muma.page VITE_AMPLITUDE_API_KEY=<운영 프로젝트 키> pnpm zip`으로 만든 `muma-client.zip`을 Chrome 웹 스토어에 직접 올려 심사를 받는다. 반면 `muma-backend`와 `muma-web`은 `main`에 병합하면 운영에 자동 배포된다.
 
 ## 커밋 컨벤션 (Conventional Commits)
 

@@ -13,6 +13,7 @@ import { HistoryScreen } from './screens/HistoryScreen'
 import { AccountScreen } from './screens/AccountScreen'
 import { ConsentScreen } from './screens/ConsentScreen'
 import { hasConsented, recordConsent } from '../lib/policy'
+import { enableAnalytics, track } from '../lib/analytics'
 
 const FAST_POLL_MS = 500
 const POLL_MS = 2000
@@ -178,6 +179,9 @@ export function App() {
     void load().catch(() => {}).finally(() => setChecking(false))
   }, [])
 
+  // 처음 동의한 직후도 한 번 연 것으로 센다.
+  useEffect(() => { if (consented) void track('popup_opened') }, [consented])
+
   // 백그라운드가 이전을 접수하거나 가져오기를 마치면, 열려 있는 팝업의 화면을 바꾼다.
   useEffect(() => {
     const onChanged = (changes: Record<string, chrome.storage.StorageChange>) => {
@@ -229,6 +233,15 @@ export function App() {
     next()
     return () => { current = false; clearTimeout(timer) }
   }, [job?.id, job?.status, moving, !!job && isSettling(job)])
+
+  // 끝난 작업의 결과를 본 시점을 남긴다. 팝업을 닫고 다시 열면 또 남으므로 정확한 완료 수는 서버 지표로 센다.
+  useEffect(() => {
+    if (!job || isRunning(job) || moving) return
+    const { kind, status, data: { items } } = job
+    const count = (...states: string[]) => items.filter((i) => states.includes(i.state)).length
+    if (kind === 'MATCH') void track('review_viewed', { status, tracks: items.length, found: items.filter((i) => i.videoId).length })
+    else void track('transfer_result_viewed', { status, added: count('ADDED'), failed: count('FAILED', 'UNCONFIRMED') })
+  }, [job?.id, job?.status, moving])
 
   // 확인 화면을 다시 열어도 사용자가 바꾼 선택이 남도록 저장해 둔다.
   useEffect(() => {
@@ -470,7 +483,7 @@ export function App() {
 
   const renderScreen = () => {
     if (consented === false) {
-      return <ConsentScreen busy={busy} onAgree={() => void run(async () => { await recordConsent(); setConsented(true) })} />
+      return <ConsentScreen busy={busy} onAgree={() => void run(async () => { await recordConsent(); await enableAnalytics(); setConsented(true) })} />
     }
     if (unreachable) {
       return (
@@ -539,8 +552,14 @@ export function App() {
     )
   }
 
+  // 곡명이나 플레이리스트 이름이 나올 수 있는 화면에서는 자동 수집이 누른 곳의 글자를 보내지 않게 한다.
+  const maskText = !(signed && !extracting && (view === 'home' || view === 'account'))
   return (
-    <main className="relative w-[var(--size-popup-width)]">
+    <main
+      data-amp-mask={maskText ? '' : undefined}
+      data-amp-mask-attributes="aria-label,title,alt,href"
+      className="relative w-[var(--size-popup-width)]"
+    >
       {renderScreen()}
       {error && (
         <div role="alert" className="absolute inset-x-[var(--spacing-20)] top-[var(--spacing-20)] flex items-center gap-[var(--spacing-12)] rounded-[var(--radius-12)] bg-[var(--color-brand-secondary)] px-[var(--spacing-16)] py-[var(--spacing-12)] text-body-small-bold text-[var(--color-text-primary)]">
