@@ -83,6 +83,19 @@
   box-shadow: inset 0 1px 0 0 var(--glass-sheen), var(--glass-shadow);
 }
 
+/* 스크롤 목록: 스크롤바를 화면 오른쪽 여백(20px)에 두어, 내용은 아래 버튼과 폭이 같고 스크롤바와 4px 떨어진다.
+   scrollbar-width·scrollbar-color를 함께 쓰면 Chrome이 아래 모양을 무시한다. */
+.scroll-area {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  margin: 0 -10px 0 -20px;
+  padding: 0 4px 0 20px; /* 왼쪽은 카드 그림자가 잘리지 않을 만큼 넓힌다 */
+}
+.scroll-area::-webkit-scrollbar { width: 6px; }
+.scroll-area::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.08); border-radius: var(--radius-full); }
+.scroll-area::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.4); border-radius: var(--radius-full); }
+.scroll-area::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.6); }
+
 /* ===== Typography (Figma text styles) — font-size / line-height / weight ===== */
 .text-display        { font-size: 28px; line-height: 45px; font-weight: 200; }
 .text-logo           { font-size: 22px; line-height: 33px; font-weight: 700; }

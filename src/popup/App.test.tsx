@@ -2,7 +2,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
-import { api, createJob } from '../service/client'
+import { api, ApiError, createJob } from '../service/client'
 import { hasConsented, recordConsent } from '../lib/policy'
 vi.mock('../service/client', async original => ({ ...await original<typeof import('../service/client')>(), api: vi.fn(), createJob: vi.fn(), recoverPending: vi.fn(async () => undefined) }))
 // 동의 화면은 따로 확인하고, 다른 시험은 이미 동의한 사용자로 본다.
@@ -31,6 +31,7 @@ it('renders actual additions rather than the number selected', async () => {
 
 const button = (text: string) => [...element.querySelectorAll('button')].find(b => b.textContent?.includes(text))!
 const click = (text: string) => act(async () => button(text).click())
+const label = (text: string) => element.querySelector<HTMLButtonElement>(`[aria-label="${text}"]`)!
 
 describe('검색이 끝난 작업', () => {
  const source = (position: number, title: string) => ({ playlistId: '1', playlistTitle: '목록', position, songId: String(position), platform: 'MELON', title, artists: '가수', album: '' })
@@ -58,17 +59,26 @@ describe('검색이 끝난 작업', () => {
  })
  it('추천 곡은 자동 선택하고 추천이 없는 곡은 제외한 채 바로 옮길 수 있다', async () => {
   await open({})
-  expect(button('자동 선택').textContent).toBe('자동 선택 2곡')
-  expect(button('찾지 못한 곡').textContent).toBe('찾지 못한 곡 2곡')
+  expect(button('찾은 곡').textContent).toBe('찾은 곡 1')
+  expect(button('찾지 못한 곡').textContent).toBe('찾지 못한 곡 3')
   expect(button('AI 추천으로 곡 확정하기')).toBeUndefined()
-  // 추천 표시는 서버가 확신하지 못한 곡에만 붙고, 그 곡이 먼저 나온다.
+  // 후보가 하나뿐인 곡도 펼쳐서 무엇을 찾았는지 볼 수 있다.
+  expect(label('자동 곡 후보 보기')).not.toBeNull()
+  expect(element.textContent).not.toContain('비슷한 곡')
+  await click('찾지 못한 곡')
+  expect(element.textContent).toContain('확인이 필요한 곡 · 2곡')
+  expect(element.textContent).toContain('후보가 없는 곡 · 1곡')
+  // 후보가 없는 곡은 고르거나 펼칠 수 없다.
+  expect(button('없는 곡')).toBeUndefined()
+  expect(label('없는 곡 후보 보기')).toBeNull()
+  await act(async () => label('비슷한 곡 후보 보기').click())
+  // 추천 표시는 서버가 확신하지 못한 곡에만 붙는다.
   const badges = [...element.querySelectorAll('span')].filter((s) => s.textContent === '추천')
   expect(badges).toHaveLength(1)
   expect(badges[0].closest('button')?.textContent).toContain('비슷한 곡')
-  expect(element.textContent!.indexOf('비슷한 곡')).toBeLessThan(element.textContent!.indexOf('자동 곡'))
   expect(sendMessage).toHaveBeenCalledTimes(1)
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_IMPORT_STATUS' })
-  expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요.')
+  expect(element.textContent).toContain('2곡을 플레이리스트로 옮길게요')
   await click('YouTube Music으로 옮기기')
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: { type: 'transfer', body: { matchId: 'job', selections: [
    { key: '1:1:1', videoId: 'a', skip: false, reviewed: false }, { key: '1:2:2', videoId: 'b', skip: false, reviewed: false }, { key: '1:3:3', videoId: null, skip: true, reviewed: false },
@@ -82,8 +92,10 @@ describe('검색이 끝난 작업', () => {
   job.data.items.push(copy)
   try {
    await open({})
-   expect(button('자동 선택').textContent).toBe('자동 선택 2곡')
-   await act(async () => [...element.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.startsWith('다른 곡'))!.click())
+   expect(button('찾은 곡').textContent).toBe('찾은 곡 1')
+   await click('찾지 못한 곡')
+   await act(async () => label('비슷한 곡 후보 보기').click())
+   await click('다른 곡')
    await click('YouTube Music으로 옮기기')
    const sent = sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: { key: string; videoId: string | null }[] } } }
    expect(sent.next.body.selections.filter((s) => s.key.endsWith(':2')).map(({ key, videoId }) => [key, videoId])).toEqual([['1:2:2', 'c'], ['2:1:2', 'c']])
@@ -94,9 +106,10 @@ describe('검색이 끝난 작업', () => {
  it('찾지 못한 곡도 후보를 고르면 함께 옮긴다', async () => {
   await open({})
   await click('찾지 못한 곡')
-  expect(element.textContent).toContain('2곡을 비공개 목록으로 옮길게요.')
+  expect(element.textContent).toContain('2곡을 플레이리스트로 옮길게요')
+  await click('못 찾은 곡')
   await click('엉뚱한 곡')
-  expect(element.textContent).toContain('3곡을 비공개 목록으로 옮길게요.')
+  expect(element.textContent).toContain('3곡을 플레이리스트로 옮길게요')
   await click('YouTube Music으로 옮기기')
   const body = (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body
   expect(body.selections[3]).toEqual({ key: '1:4:4', videoId: 'd', skip: false, reviewed: true })
@@ -106,8 +119,39 @@ describe('검색이 끝난 작업', () => {
   expect(element.textContent).toContain('옮길 곡이 없어요')
   expect(button('YouTube Music으로 옮기기').disabled).toBe(true)
  })
+ describe('곡의 선택을 풀면', () => {
+  const pressed = (text: string) => button(text).getAttribute('aria-pressed')
+  const selection = async (index: number) => {
+   await click('YouTube Music으로 옮기기')
+   return (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body.selections[index]
+  }
+  it('그 곡을 옮기지 않고, 다시 넣어도 직접 확인한 곡으로 보내지 않는다', async () => {
+   await open({})
+   expect(element.textContent).not.toContain('선택 안 함')
+   await click('자동 곡')
+   expect(pressed('자동 곡')).toBe('false')
+   expect(element.textContent).toContain('1곡을 플레이리스트로 옮길게요')
+   expect(await selection(0)).toEqual({ key: '1:1:1', videoId: null, skip: true, reviewed: false })
+   await click('자동 곡')
+   expect(pressed('자동 곡')).toBe('true')
+   expect(await selection(0)).toEqual({ key: '1:1:1', videoId: 'a', skip: false, reviewed: false })
+  })
+  it('펼친 후보를 다시 눌러도 풀리고, 다시 넣으면 마지막에 고른 후보로 돌아간다', async () => {
+   await open({})
+   await click('찾지 못한 곡')
+   await act(async () => label('비슷한 곡 후보 보기').click())
+   await click('다른 곡')
+   await click('다른 곡')
+   expect(pressed('비슷한 곡')).toBe('false')
+   expect(await selection(1)).toMatchObject({ videoId: null, skip: true })
+   await click('비슷한 곡')
+   expect(await selection(1)).toEqual({ key: '1:2:2', videoId: 'c', skip: false, reviewed: true })
+  })
+ })
  it('사용자가 직접 고른 후보는 확인한 곡으로 보낸다', async () => {
   await open({})
+  await click('찾지 못한 곡')
+  await act(async () => label('비슷한 곡 후보 보기').click())
   await click('다른 곡')
   await click('YouTube Music으로 옮기기')
   const body = (sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }).next.body
@@ -120,8 +164,13 @@ describe('검색이 끝난 작업', () => {
  ])('%s에 맞춰 다시 이전하는 경우를 안내한다', async (_name, target, repeated) => {
   await open({}, [target])
   expect(element.textContent?.includes('‘목록’의 이전 기록이 있어요.')).toBe(repeated)
-  expect(element.textContent?.includes('새 비공개 목록이 만들어져요.')).toBe(repeated)
+  expect(element.textContent?.includes('새 플레이리스트가 만들어져요.')).toBe(repeated)
   expect(button('YouTube Music으로 옮기기').disabled).toBe(false)
+ })
+ it('이전 기록 안내를 닫을 수 있다', async () => {
+  await open({}, [{ sourceId: '1', title: '목록', remoteId: 'previous' }])
+  await act(async () => element.querySelector<HTMLButtonElement>('[aria-label="안내 닫기"]')!.click())
+  expect(element.textContent).not.toContain('이전 기록이 있어요.')
  })
 })
 
@@ -302,6 +351,39 @@ describe('곡을 나중에 가져오기', () => {
   expect(createJob).toHaveBeenCalledTimes(1)
  })
 
+ describe('읽지 못한 목록이 있으면', () => {
+  const ask = vi.fn()
+  const open = async (selected: Record<string, boolean>) => {
+   ask.mockReset()
+   vi.stubGlobal('confirm', ask)
+   stubDraft({ ok: true, playlists: [loaded] })
+   const get = vi.mocked(chrome.storage.local.get as unknown as () => Promise<{ muma_draft_v2: { selected: object } }>)
+   Object.assign((await get()).muma_draft_v2.selected, selected)
+   await act(async () => { root.render(<App />) })
+  }
+  it('이름을 알리고, 동의하면 그 목록만 빼고 찾는다', async () => {
+   await open({ 'playlist:2': true })
+   ask.mockReturnValue(true)
+   await click('곡 찾기')
+   expect(ask.mock.lastCall![0]).toContain("'다른 목록' 목록의 곡을 읽지 못했어요.")
+   expect(vi.mocked(createJob).mock.lastCall![1]).toMatchObject({ tracks: [{ playlistId: '1', songId: '9' }] })
+  })
+  it('취소하면 접수하지 않는다', async () => {
+   await open({ 'playlist:2': true })
+   ask.mockReturnValue(false)
+   await click('곡 찾기')
+   expect(createJob).not.toHaveBeenCalled()
+   expect(button('곡 찾기')).toBeDefined()
+  })
+  it('남는 곡이 없으면 묻지 않고 이유를 알린다', async () => {
+   await open({ 'playlist:1': false, 'playlist:2': true })
+   await click('곡 찾기')
+   expect(ask).not.toHaveBeenCalled()
+   expect(element.querySelector('[role="alert"]')?.textContent).toContain("'다른 목록' 목록의 곡을 읽지 못했어요.")
+   expect(createJob).not.toHaveBeenCalled()
+  })
+ })
+
  it('곡을 불러오지 못하면 선택 화면을 유지하고 검색을 접수하지 않는다', async () => {
   const { set } = stubDraft({ ok: false, error: '곡 요청 실패' })
   await act(async () => { root.render(<App />) })
@@ -334,7 +416,7 @@ describe('Google 로그인', () => {
   const sendMessage = vi.fn(async ({ type }) => type === 'MUMA_GOOGLE_AUTH' ? { ok: true } : { importing: false })
   const remove = vi.fn(async () => { delete saved.muma_notice_v2 })
   vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => ({ ...saved })), remove } } })
-  vi.mocked(api).mockRejectedValueOnce(new Error('UNAUTHORIZED')).mockResolvedValue({ id: 'user' } as never)
+  vi.mocked(api).mockRejectedValueOnce(new ApiError(401, 'UNAUTHORIZED')).mockResolvedValue({ id: 'user' } as never)
 
   await act(async () => { root.render(<App />) })
   expect(element.querySelector('[role="alert"]')?.textContent).toContain(failure)
@@ -348,7 +430,7 @@ describe('Google 로그인', () => {
  it('로그인 버튼을 연달아 눌러도 Google 연결은 한 번만 요청한다', async () => {
   const sendMessage = vi.fn(() => new Promise(() => {}))
   vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => ({})) } } })
-  vi.mocked(api).mockRejectedValue(new Error('UNAUTHORIZED'))
+  vi.mocked(api).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED'))
   await act(async () => { root.render(<App />) })
   const start = button('Google로 시작하기')
   await act(async () => { start.click(); start.click() })
@@ -356,10 +438,108 @@ describe('Google 로그인', () => {
  })
 })
 
+describe('서버에 닿지 못할 때', () => {
+ it('로그인 화면 대신 다시 시도 화면을 보여 주고, 연결되면 홈으로 간다', async () => {
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({})) } } })
+  vi.mocked(api).mockReset().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ id: 'user' } as never)
+  await act(async () => { root.render(<App />) })
+  expect(element.textContent).toContain('서버에 연결하지 못했어요')
+  expect(button('Google로 시작하기')).toBeUndefined()
+  await click('다시 시도')
+  expect(element.textContent).toContain('내 플레이리스트를 옮겨볼까요?')
+ })
+})
+
+describe('한 번에 옮길 수 있는 곡 수', () => {
+ const open = async (...counts: number[]) => {
+  const playlists = counts.map((count, list) => ({ seq: String(list + 1), title: `목록${list + 1}`, songCount: count, songs: Array.from({ length: count }, (_, i) => ({ songId: String(i + 1), trackNo: i + 1, title: '곡', artist: '가수', album: '' })) }))
+  const selected = Object.fromEntries(playlists.flatMap((p) => p.songs.map((song, i) => [`${p.seq}:${i + 1}:${song.songId}`, true])))
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({ muma_draft_v2: { extracted: { extractedAt: 'now', playlists }, selected } })), set: vi.fn(async () => undefined), remove: vi.fn(async () => undefined) } } })
+  vi.mocked(api).mockReset().mockResolvedValue({ id: 'user' } as never)
+  vi.mocked(createJob).mockReset().mockResolvedValue({ id: 'match', kind: 'MATCH', status: 'RUNNING', data: { items: [], targets: [] } } as never)
+  await act(async () => { root.render(<App />) })
+  await click('곡 찾기')
+ }
+ it('목록 하나가 1,000곡을 넘으면 그 목록을 알리고 접수하지 않는다', async () => {
+  await open(1, 1001)
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain("플레이리스트 하나에서 1,000곡까지 옮길 수 있어요. '목록2'")
+  expect(createJob).not.toHaveBeenCalled()
+ })
+ it('모두 합쳐 5,000곡을 넘으면 고른 곡 수를 알리고 접수하지 않는다', async () => {
+  await open(1000, 1000, 1000, 1000, 1000, 1)
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('한 번에 모두 5,000곡까지 옮길 수 있어요. 지금 5,001곡을 골랐어요.')
+  expect(createJob).not.toHaveBeenCalled()
+ })
+ it('한도까지는 접수한다', async () => {
+  await open(1000, 1000, 1000, 1000, 1000)
+  expect(createJob).toHaveBeenCalledOnce()
+ })
+})
+
+describe('이전을 중단했을 때', () => {
+ it('이미 보낸 곡의 결과를 이어서 확인해 실제로 옮긴 곡 수를 보여 준다', async () => {
+  vi.useFakeTimers()
+  try {
+   const job = (state: string) => ({ id: 'job', kind: 'TRANSFER', status: 'CANCELLED', data: { targets: [], items: [{ source: { playlistId: '1', position: 1, songId: '1', title: '곡', artists: '가수' }, state }] } })
+   let latest = job('INTENT')
+   vi.mocked(api).mockReset().mockImplementation(async (path) => (path === '/me' ? { id: 'user' } : latest) as never)
+   await act(async () => { root.render(<App />) })
+   expect(element.textContent).toContain('추가 여부 미확인 1곡')
+   latest = job('ADDED')
+   await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+   expect(element.textContent).toContain('실제 추가 1곡')
+   const calls = vi.mocked(api).mock.calls.length
+   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+   expect(api).toHaveBeenCalledTimes(calls)
+  } finally { vi.useRealTimers() }
+ })
+})
+
+describe('계정 관리', () => {
+ const ask = vi.fn()
+ const open = async (status: string) => {
+  ask.mockReset()
+  vi.stubGlobal('confirm', ask)
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({})), clear: vi.fn(async () => undefined) } } })
+  vi.mocked(api).mockReset().mockImplementation(async (path, method = 'GET') => (path === '/transfers' && method === 'GET' ? [{ id: 'move', status }] : { id: 'user' }) as never)
+  await act(async () => { root.render(<App />) })
+  await click('계정 관리')
+ }
+ it('YouTube 연결을 해제하면 결과를 알린다', async () => {
+  await open('COMPLETED')
+  await click('YouTube 연결 해제')
+  expect(ask).not.toHaveBeenCalled()
+  expect(api).toHaveBeenCalledWith('/auth/google/disconnect', 'POST')
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube 연결을 해제했어요')
+ })
+ it.each([
+  ['YouTube 연결 해제', '/auth/google/disconnect', 'POST'],
+  ['로그아웃', '/auth/logout', 'POST'],
+  ['계정과 내역 삭제', '/me', 'DELETE'],
+ ])('이전 중에 %s를 누르면 경고하고, 취소하면 그대로 둔다', async (label, path, method) => {
+  await open('RUNNING')
+  ask.mockReturnValue(false)
+  await click(label)
+  expect(ask.mock.lastCall![0]).toContain('플레이리스트를 옮기는 중이에요')
+  expect(api).not.toHaveBeenCalledWith(path, method)
+  ask.mockReturnValue(true)
+  await click(label)
+  expect(api).toHaveBeenCalledWith(path, method)
+ })
+ it('이전 중에 계정을 삭제하면 이전부터 중단한다', async () => {
+  await open('RUNNING')
+  ask.mockReturnValue(true)
+  await click('계정과 내역 삭제')
+  const calls = vi.mocked(api).mock.calls.map(([path]) => path)
+  expect(calls.indexOf('/transfers/move/cancel')).toBeGreaterThan(-1)
+  expect(calls.indexOf('/transfers/move/cancel')).toBeLessThan(calls.lastIndexOf('/me'))
+ })
+})
+
 describe('이용약관과 개인정보처리방침 동의', () => {
  it('동의하지 않았으면 로그인보다 먼저 동의 화면을 보여 주고, 체크해야 시작할 수 있다', async () => {
   vi.mocked(hasConsented).mockResolvedValueOnce(false)
-  vi.mocked(api).mockRejectedValue(new Error('UNAUTHORIZED'))
+  vi.mocked(api).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED'))
   await act(async () => { root.render(<App />) })
   expect(element.textContent).toContain('시작하기 전에 확인해 주세요')
   expect([...element.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(expect.arrayContaining([

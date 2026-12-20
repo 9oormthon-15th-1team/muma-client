@@ -106,6 +106,15 @@ describe('YouTube 계정 연결', () => {
       expect(saved.muma_notice_v2).toBe('YOUTUBE_PERMISSION_REQUIRED')
     })
 
+    it('YouTube 채널이 없는 계정이면 로그인하지 않고 이유를 안내한다', async () => {
+      const calls = stubFetch(() => reply({}))
+      vi.mocked(chrome.identity.launchWebAuthFlow).mockResolvedValueOnce('https://extension.chromiumapp.org/muma?code=ticket&state=state&youtube=YOUTUBE_CHANNEL_REQUIRED')
+      expect(await connect()).toEqual({ ok: false, error: 'YOUTUBE_CHANNEL_REQUIRED' })
+      expect(calls.mock.calls.map(([url]) => url)).not.toContain('https://api.example.test/api/v1/auth/google/exchange')
+      expect(saved.muma_session_v2).toBeUndefined()
+      expect(saved.muma_notice_v2).toBe('YOUTUBE_CHANNEL_REQUIRED')
+    })
+
     it('서버가 연결을 거절하면 그 이유를 남긴다', async () => {
       stubFetch(() => reply({}))
       vi.mocked(chrome.identity.launchWebAuthFlow).mockResolvedValueOnce('https://extension.chromiumapp.org/muma?error=GOOGLE_ACCOUNT_MISMATCH&state=state')

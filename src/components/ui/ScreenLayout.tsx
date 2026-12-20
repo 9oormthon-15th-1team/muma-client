@@ -4,23 +4,21 @@ import { IconBack } from './Icons'
 interface ScreenLayoutProps {
   children: ReactNode
   onBack?: () => void
-  /** Use overflow-y-auto for scrollable content */
+  /** 뒤로 버튼은 고정하고 그 아래 내용을 스크롤한다 */
   scrollable?: boolean
 }
 
 export function ScreenLayout({ children, onBack, scrollable }: ScreenLayoutProps) {
   return (
     <div
-      className={`screen-bg flex h-[var(--size-popup-height)] w-[var(--size-popup-width)] flex-col gap-[var(--spacing-20)] p-[var(--spacing-20)] ${
-        scrollable ? 'overflow-y-auto' : ''
-      }`}
+      className="screen-bg flex h-[var(--size-popup-height)] w-[var(--size-popup-width)] flex-col gap-[var(--spacing-20)] p-[var(--spacing-20)]"
     >
       {onBack && (
         <div className="w-full shrink-0">
           <IconBack onClick={onBack} />
         </div>
       )}
-      {children}
+      {scrollable ? <div className="scroll-area flex min-h-0 flex-1 flex-col gap-[var(--spacing-20)]">{children}</div> : children}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type Job } from '../service/client'
+import { api, ApiError, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type Job } from '../service/client'
 import { needsSongs, pendingPlaylistKey, songKeys, songSelectionKey, withSongs, withSongSelection, type LoadedSongs } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
 import type { ExtractResult, Playlist, SourcePlatform } from '../lib/types'
@@ -18,7 +18,13 @@ const FAST_POLL_MS = 500
 const POLL_MS = 2000
 const FAST_POLL_PERIOD_MS = 15_000
 // 찾은 곡이 바로 보이도록 처음에는 자주 확인한다. 계속 자주 확인하면 서버의 시간당 요청 한도를 넘으므로 곧 간격을 늘린다.
+// 중단한 이전의 결과를 기다리는 최대 시간. 서버가 다시 시작되면 결과가 오지 않을 수 있다.
+const SETTLE_MS = 120_000
 const pollDelay = (elapsed: number) => (elapsed < FAST_POLL_PERIOD_MS ? FAST_POLL_MS : POLL_MS)
+
+// 서버가 받는 곡 수(muma.max-tracks, muma.max-playlist-tracks)와 같아야 한다.
+const MAX_TRACKS = 5000
+const MAX_PLAYLIST_TRACKS = 1000
 
 const labels: Record<string, string> = {
   QUEUED: '접수됨',
@@ -33,6 +39,11 @@ const labels: Record<string, string> = {
 const messages: Record<string, string> = {
   ACTIVE_JOB_EXISTS: '이미 진행 중인 작업이 있어요. 최근 내역에서 확인해 주세요.',
   RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
+  DAILY_SEARCH_LIMIT: `하루에 찾을 수 있는 ${MAX_TRACKS.toLocaleString()}곡을 넘어요. 곡을 줄이거나 내일 다시 시도해 주세요.`,
+  WAIT_FOR_SAFE_STOP: '진행 중인 작업이 아직 끝나지 않았어요. 잠시 후 다시 삭제해 주세요.',
+  MAINTENANCE: '지금은 점검 중이에요. 잠시 후 다시 시도해 주세요.',
+  'Failed to fetch': '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  SESSION_EXPIRED: '로그인이 만료됐어요. 다시 로그인해 주세요.',
   UNAUTHORIZED: '로그인이 만료됐어요. 다시 로그인해 주세요.',
   RECONNECT_REQUIRED: 'Google 연결이 끊겼어요. 옮기기를 다시 눌러 주세요.',
   YOUTUBE_PERMISSION_REQUIRED: 'YouTube 권한이 빠졌어요. 옮기려면 Google 화면에서 YouTube 계정 관리 항목을 체크해 주세요.',
@@ -57,6 +68,17 @@ const selectionKeys = (playlist: Playlist) => {
   return playlist.pendingSongs.expectedCount === 0 ? [] : [pendingPlaylistKey(playlist)]
 }
 
+const errorText = (e: unknown) => {
+  const message = e instanceof Error ? e.message : '처리하지 못했습니다.'
+  return messages[message] ?? message
+}
+
+/** 중단했지만 이미 보낸 곡이 들어갔는지 서버가 아직 확인하는 중인지 */
+const isSettling = (job: Job) => job.status === 'CANCELLED' && job.data.items.some((i) => i.state === 'INTENT')
+
+const quoteTitles = (playlists: Playlist[]) =>
+  playlists.slice(0, 3).map((p) => `'${p.title}'`).join(', ') + (playlists.length > 3 ? ` 외 ${playlists.length - 3}개` : '')
+
 const jobPath = (kind: string, id: string) => `/${kind === 'MATCH' ? 'matches' : 'transfers'}/${id}`
 
 export function App() {
@@ -64,6 +86,8 @@ export function App() {
   // 이용약관과 개인정보처리방침에 동의했는지. 확인하기 전에는 undefined다
   const [consented, setConsented] = useState<boolean>()
   const [signed, setSigned] = useState(false)
+  // 서버에 닿지 못해 로그인했는지 확인하지 못한 상태
+  const [unreachable, setUnreachable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [extracting, setExtracting] = useState(false)
   const [error, setError] = useState('')
@@ -91,8 +115,7 @@ export function App() {
     try {
       await action()
     } catch (e) {
-      const message = e instanceof Error ? e.message : '처리하지 못했습니다.'
-      setError(messages[message] ?? message)
+      setError(errorText(e))
     } finally {
       running.current = false
       setBusy(false)
@@ -106,21 +129,37 @@ export function App() {
       await chrome.storage.local.remove('muma_notice_v2')
       setError(messages[notice] ?? notice)
     }
-    await api('/me')
+    try {
+      await api('/me')
+    } catch (e) {
+      // 서버가 로그인을 거절했을 때만 로그인 화면을 보여 준다. 닿지 못한 것이면 로그인은 그대로일 수 있다.
+      setUnreachable(!(e instanceof ApiError && e.status === 401))
+      return
+    }
+    setUnreachable(false)
     setSigned(true)
     const status = await chrome.runtime.sendMessage({ type: 'MUMA_IMPORT_STATUS' })
     if (status?.importing) {
       setExtracting(true)
       return
     }
-    const pending = await recoverPending()
+    // 지난 작업을 확인하지 못해도 이유를 알리고 고르던 목록은 보여 준다.
+    const pending = await recoverPending().catch((e) => { setError(errorText(e)); return undefined })
     const saved = await chrome.storage.local.get(['muma_active_v2', 'muma_draft_v2', 'muma_move_v2', 'muma_songs_v2'])
     setMovingId(saved.muma_move_v2?.matchId)
     if (pending) {
       setJob(pending)
       return
     }
-    if (saved.muma_active_v2) setJob(await api<Job>(jobPath(saved.muma_active_v2.kind, saved.muma_active_v2.id)))
+    if (saved.muma_active_v2) {
+      try {
+        setJob(await api<Job>(jobPath(saved.muma_active_v2.kind, saved.muma_active_v2.id)))
+      } catch (e) {
+        // 보관 기간이 지났거나 없는 작업은 잊는다.
+        if (e instanceof ApiError && [404, 410].includes(e.status)) await chrome.storage.local.remove('muma_active_v2')
+        else setError(errorText(e))
+      }
+    }
     if (saved.muma_draft_v2) {
       const { extracted, selected }: Draft = saved.muma_draft_v2
       const songs: LoadedSongs | undefined = saved.muma_songs_v2
@@ -173,11 +212,13 @@ export function App() {
 
   const moving = !!job && job.id === movingId
   useEffect(() => {
-    if (!job || !(isRunning(job) || moving)) return
+    const settling = !!job && isSettling(job)
+    if (!job || !(isRunning(job) || moving || settling)) return
     let current = true
     let timer: ReturnType<typeof setTimeout>
     const started = Date.now()
     const next = () => {
+      if (settling && Date.now() - started > SETTLE_MS) return
       timer = setTimeout(() => {
         void api<Job>(jobPath(job.kind, job.id))
           .then((latest) => { if (current) setJob(latest) })
@@ -187,7 +228,7 @@ export function App() {
     }
     next()
     return () => { current = false; clearTimeout(timer) }
-  }, [job?.id, job?.status, moving])
+  }, [job?.id, job?.status, moving, !!job && isSettling(job)])
 
   // 확인 화면을 다시 열어도 사용자가 바꾼 선택이 남도록 저장해 둔다.
   useEffect(() => {
@@ -240,6 +281,10 @@ export function App() {
     return next
   }
 
+  /** 불러오려 했지만 읽지 못한 목록 */
+  const unreadOf = (draft: Draft, pending: Playlist[]) =>
+    draft.extracted.playlists.filter((p) => needsSongs(p) && pending.some(({ seq }) => seq === p.seq))
+
   const selectedTracks = ({ extracted, selected }: Draft) => extracted.playlists
     .flatMap((p) => p.songs.map((s, i) => ({
       playlistId: p.seq,
@@ -260,7 +305,20 @@ export function App() {
     const pending = extracted.playlists.filter((playlist) => playlist.pendingSongs && selected[pendingPlaylistKey(playlist)])
     const draft = await loadSongs({ extracted, selected }, pending)
     const tracks = selectedTracks(draft)
+    const unread = unreadOf(draft, pending)
+    if (unread.length > 0) {
+      const reason = `${quoteTitles(unread)} 목록의 곡을 읽지 못했어요.`
+      if (tracks.length === 0) throw new Error(`${reason} 잠시 후 다시 시도하거나 다른 플레이리스트를 선택해 주세요.`)
+      if (!confirm(`${reason}\n\n이 목록을 빼고 나머지 ${tracks.length.toLocaleString()}곡을 찾을까요?`)) return
+    }
     if (tracks.length === 0) throw new Error('옮길 곡이 없어요. 다른 플레이리스트를 선택해 주세요.')
+    const tooLong = draft.extracted.playlists.filter((p) => songKeys(p).filter(({ key }) => draft.selected[key]).length > MAX_PLAYLIST_TRACKS)
+    if (tooLong.length > 0) {
+      throw new Error(`플레이리스트 하나에서 ${MAX_PLAYLIST_TRACKS.toLocaleString()}곡까지 옮길 수 있어요. ${quoteTitles(tooLong)}에서 고른 곡을 줄여 주세요.`)
+    }
+    if (tracks.length > MAX_TRACKS) {
+      throw new Error(`한 번에 모두 ${MAX_TRACKS.toLocaleString()}곡까지 옮길 수 있어요. 지금 ${tracks.length.toLocaleString()}곡을 골랐어요. 플레이리스트를 나눠서 옮겨 주세요.`)
+    }
     setChoices({})
     setReviewed([])
     setJob(await createJob('/matches', { tracks }))
@@ -309,6 +367,13 @@ export function App() {
     setView('flow')
   }
 
+  const runningTransfers = async () => (await api<Job[]>('/transfers')).filter(isRunning)
+
+  /** 이전 중이면 끊긴다고 알리고 계속할지 묻는다. */
+  const confirmInterrupt = async (action: string) =>
+    (await runningTransfers()).length === 0 ||
+    confirm(`플레이리스트를 옮기는 중이에요. ${action} 이전이 중간에 멈춰요. 계속할까요?\n\n멈춘 이전은 YouTube를 다시 연결한 뒤 최근 내역에서 이어갈 수 있어요.`)
+
   const goHome = () => setView('home')
 
   const renderSelect = (result: ExtractResult) => {
@@ -327,7 +392,10 @@ export function App() {
         canProceed={!busy && !waiting && chosenPlaylists.size > 0}
         busy={busy}
         loadingSongs={loadingSongs}
-        onLoadSongs={(playlist) => void run(async () => { await loadSongs({ extracted: result, selected }, [playlist]) })}
+        onLoadSongs={(playlist) => void run(async () => {
+          const draft = await loadSongs({ extracted: result, selected }, [playlist])
+          if (unreadOf(draft, [playlist]).length > 0) throw new Error(`${quoteTitles([playlist])} 목록의 곡을 읽지 못했어요. 잠시 후 다시 시도해 주세요.`)
+        })}
         onToggleAllPlaylists={() => mark(playlists.flatMap(selectionKeys), playlists.some((p) => (p.pendingSongs ? p.pendingSongs.expectedCount !== 0 : p.songs.length > 0) && !chosenPlaylists.has(p.seq)))}
         onToggleSong={(seq, songId) => {
           const keys = songKeys(playlists.find((p) => p.seq === seq)!).filter((s) => s.songId === songId).map(({ key }) => key)
@@ -361,7 +429,7 @@ export function App() {
           processingCount={waiting}
           progress={total ? ((total - waiting) / total) * 100 : 0}
           title={matching ? 'YouTube Music에서 찾는 중이에요' : 'YouTube Music으로 옮기는 중이에요'}
-          subtitle={matching ? '선택한 곡과 같은 노래를 검색하고 있어요.' : '비공개 플레이리스트에 곡을 추가하고 있어요.'}
+          subtitle={matching ? '선택한 곡과 같은 노래를 검색하고 있어요.' : '플레이리스트에 곡을 추가하고 있어요.'}
           doneLabel={matching ? '검색 완료' : '추가 완료'}
           found={matching ? items.filter((i) => i.videoId && i.state !== 'PENDING') : undefined}
           footer={!matching && <PrimaryButton variant="outline" disabled={busy} onClick={() => void run(() => update('cancel'))}>이전 중단</PrimaryButton>}
@@ -404,6 +472,15 @@ export function App() {
     if (consented === false) {
       return <ConsentScreen busy={busy} onAgree={() => void run(async () => { await recordConsent(); setConsented(true) })} />
     }
+    if (unreachable) {
+      return (
+        <ScreenLayout>
+          <ScreenHeader title="서버에 연결하지 못했어요" subtitle="로그인과 작업 내역은 그대로예요. 잠시 후 다시 시도해 주세요." />
+          <div className="flex-1" />
+          <PrimaryButton disabled={busy} onClick={() => void run(load)}>{busy ? '연결 중' : '다시 시도'}</PrimaryButton>
+        </ScreenLayout>
+      )
+    }
     if (!signed) {
       return (
         <MainScreen
@@ -427,10 +504,22 @@ export function App() {
         <AccountScreen
           busy={busy}
           onBack={goHome}
-          onDisconnect={() => void run(async () => { await api('/auth/google/disconnect', 'POST') })}
-          onLogout={() => void run(async () => { await api('/auth/logout', 'POST'); await signOut() })}
+          onDisconnect={() => void run(async () => {
+            if (!await confirmInterrupt('YouTube 연결을 해제하면')) return
+            await api('/auth/google/disconnect', 'POST')
+            setError('YouTube 연결을 해제했어요. 다음에 옮길 때 다시 연결할 수 있어요.')
+          })}
+          onLogout={() => void run(async () => {
+            if (!await confirmInterrupt('로그아웃하면')) return
+            await api('/auth/logout', 'POST')
+            await signOut()
+          })}
           onDelete={() => void run(async () => {
-            if (!confirm('muma 계정과 이전 내역을 삭제할까요? Google에 생성된 목록은 유지됩니다.')) return
+            const running = await runningTransfers()
+            const warning = running.length > 0 ? '플레이리스트를 옮기는 중이에요. 계정을 삭제하면 이전이 중단되고 이어갈 수 없어요.\n\n' : ''
+            if (!confirm(`${warning}muma 계정과 이전 내역을 삭제할까요? Google에 생성된 목록은 유지됩니다.`)) return
+            // 그사이 끝난 이전은 중단할 수 없지만 삭제에는 문제가 없다.
+            for (const { id } of running) await api(`/transfers/${id}/cancel`, 'POST').catch(() => {})
             await api('/me', 'DELETE')
             await signOut()
           })}

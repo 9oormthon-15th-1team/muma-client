@@ -34,7 +34,7 @@ function FoundSongs({ items }: { items: Item[] }) {
     .sort((a, b) => order.current.get(b.key)! - order.current.get(a.key)!)
     .slice(0, FOUND_LIMIT)
   return (
-    <ul aria-label="찾은 곡" className="m-0 flex min-h-0 w-full flex-1 list-none flex-col gap-[var(--spacing-8)] overflow-y-auto p-0">
+    <ul aria-label="찾은 곡" className="scroll-area flex min-h-0 flex-1 list-none flex-col gap-[var(--spacing-8)]">
       {recent.map(({ item, key }) => (
         <li key={key} className="flex shrink-0 flex-col rounded-[var(--radius-12)] bg-[var(--color-glass)] px-[var(--spacing-16)] py-[var(--spacing-8)]">
           <span className="break-words text-body-small-bold text-[var(--color-text-inverse)]">{item.source.title}</span>

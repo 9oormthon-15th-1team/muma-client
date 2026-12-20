@@ -225,7 +225,14 @@ export async function extractAll(memberKey?: string, read?: PlaylistRead): Promi
   }
   const playlists: Playlist[] = []
   for (const ref of refs) {
-    const songs = await fetchPlaylistSongs(ref.seq)
+    let songs: Awaited<ReturnType<typeof fetchPlaylistSongs>>
+    try {
+      songs = await fetchPlaylistSongs(ref.seq)
+    } catch (e) {
+      // 고른 목록의 곡을 읽을 때는 읽지 못한 목록만 빼고 돌려준다. 로그인이 풀린 것이면 모두 읽을 수 없다.
+      if (read?.type !== 'songs' || (e instanceof Error && e.message === 'NOT_LOGGED_IN')) throw e
+      continue
+    }
 
     playlists.push({
       seq: ref.seq,
