@@ -1,4 +1,5 @@
 import type { SourcePlatform } from '../lib/types'
+import { errorCode, track } from '../lib/analytics'
 // 예전 작업에는 곡 ID가 melonSongId로, 서비스 없이 저장돼 있다.
 export interface Source { playlistId: string; playlistTitle: string; position: number; songId?: string; melonSongId?: string; platform?: SourcePlatform; title: string; artists: string; album: string; durationSeconds?: number; key?: string }
 export interface Candidate { videoId: string; title: string; artists: { name: string }[] }
@@ -40,6 +41,25 @@ export async function google(purpose: 'login' | 'youtube', next?: AfterConnect):
   if (!response?.ok) throw new Error(response?.error ?? 'Google 연결에 실패했습니다.')
   return response.job
 }
+// 작업 접수는 팝업과 백그라운드 양쪽에서 일어나므로 통계는 createJob 한 곳에서 남긴다.
+function trackAccepted(body: unknown) {
+  const { tracks, selections } = body as { tracks?: Source[]; selections?: { skip?: boolean; reviewed?: boolean }[] }
+  if (tracks) {
+    void track('search_started', {
+      platform: tracks[0]?.platform ?? 'MELON',
+      playlists: new Set(tracks.map((t) => t.playlistId)).size,
+      tracks: tracks.length,
+    })
+  }
+  if (selections) {
+    const moving = selections.filter((s) => !s.skip)
+    void track('transfer_started', {
+      tracks: moving.length,
+      skipped: selections.length - moving.length,
+      reviewed: moving.filter((s) => s.reviewed).length,
+    })
+  }
+}
 // Store the complete request before sending so an uncertain response can be retried unchanged.
 export async function createJob(path: string, body: unknown): Promise<Job> {
   const encoded = JSON.stringify(body)
@@ -49,9 +69,11 @@ export async function createJob(path: string, body: unknown): Promise<Job> {
   await chrome.storage.local.set({ muma_pending_v2: request })
   let job: Job
   try { job = await api<Job>(path, 'POST', body, request.key) } catch (error) {
+    void track(path === '/matches' ? 'search_rejected' : 'transfer_rejected', { code: errorCode(error) })
     if (error instanceof ApiError && error.status >= 400 && error.status < 500) await chrome.storage.local.remove('muma_pending_v2')
     throw error
   }
+  trackAccepted(body)
   await chrome.storage.local.set({ muma_active_v2: { id: job.id, kind: job.kind } })
   await chrome.storage.local.remove(job.kind === 'TRANSFER' ? ['muma_pending_v2', 'muma_move_v2'] : 'muma_pending_v2')
   return job

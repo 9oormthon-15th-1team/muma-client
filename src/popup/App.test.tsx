@@ -537,11 +537,20 @@ describe('계정 관리', () => {
 })
 
 describe('이용약관과 개인정보처리방침 동의', () => {
+ const storage = () => {
+  const local = { get: vi.fn(async () => ({})), set: vi.fn(async () => undefined), remove: vi.fn(async () => undefined) }
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local } })
+  return local
+ }
  it('동의하지 않았으면 로그인보다 먼저 동의 화면을 보여 주고, 체크해야 시작할 수 있다', async () => {
   vi.mocked(hasConsented).mockResolvedValueOnce(false)
   vi.mocked(api).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED'))
+  const local = storage()
   await act(async () => { root.render(<App />) })
   expect(element.textContent).toContain('시작하기 전에 확인해 주세요')
+  // 수집 내용은 처리방침 링크만이 아니라 이 화면에서 알리고, 동의하기 전에는 켜지 않는다.
+  expect(element.textContent).toContain('화면 기록을 Amplitude에 보내요')
+  expect(local.set).not.toHaveBeenCalled()
   expect([...element.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(expect.arrayContaining([
    'https://muma.page/privacy', 'https://muma.page/terms', 'https://www.youtube.com/t/terms', 'https://policies.google.com/privacy',
   ]))
@@ -550,5 +559,6 @@ describe('이용약관과 개인정보처리방침 동의', () => {
   await click('동의하고 시작하기')
   expect(recordConsent).toHaveBeenCalledOnce()
   expect(element.textContent).toContain('Google로 시작하기')
+  expect(local.set).toHaveBeenCalledWith({ muma_analytics_v1: { deviceId: expect.any(String) } })
  })
 })
