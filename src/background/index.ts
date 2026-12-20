@@ -33,6 +33,9 @@ async function connectGoogle(purpose: 'login' | 'youtube'): Promise<string | nul
   if (result.searchParams.get('state') !== state) throw new Error('인증 응답을 확인할 수 없습니다.')
   const refused = result.searchParams.get('error')
   if (refused) throw new Error(refused)
+  const missing = result.searchParams.get('youtube')
+  // 채널이 없는 계정으로는 옮길 수 없다. 세션을 만들기 전에 멈춰 로그인 화면에서 다시 시작하게 한다.
+  if (missing === 'YOUTUBE_CHANNEL_REQUIRED') throw new Error(missing)
   const exchange = await fetch(`${base}/api/v1/auth/google/exchange`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code: result.searchParams.get('code'), verifier }),
@@ -40,7 +43,7 @@ async function connectGoogle(purpose: 'login' | 'youtube'): Promise<string | nul
   if (!exchange.ok) throw new Error('로그인을 완료하지 못했습니다.')
   const { token } = await exchange.json() as { token: string }
   await chrome.storage.local.set({ [key]: token })
-  return result.searchParams.get('youtube')
+  return missing
 }
 
 // 로그인이 만료된 때만 다시 로그인하게 한다. 서버에 잠시 닿지 못한 것을 로그인 문제로 보면 이미 로그인한 사람에게 인증 창이 뜬다.
