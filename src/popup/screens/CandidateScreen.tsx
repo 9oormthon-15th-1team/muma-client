@@ -208,7 +208,7 @@ export function CandidateScreen({ items, choices, busy, onBack, onChoose, onRetr
         {groups.map((group) => (
           <section key={group.label} className="shrink-0">
             {group.label && <h3 className="m-0 pt-[var(--spacing-8)] text-body-md-bold text-[var(--color-text-inverse)]">{group.label} <span className="font-normal">· {group.count}곡</span></h3>}
-            <ul className="m-0 flex list-none flex-col p-0 opacity-80">
+            <ul className="m-0 flex list-none flex-col p-0">
               {group.items.map((item) => (
                 <TrackRow key={itemKey(item.source)} item={item} choice={choiceOf(item)} onSelect={(videoId, picked) => choose(item, videoId, picked)} />
               ))}
