@@ -21,7 +21,8 @@ const guides: Record<string, string> = {
 export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: ResultScreenProps) {
   const count = (state: string) => job.data.items.filter((i) => i.state === state).length
   const failed = job.data.items.filter((i) => i.state === 'FAILED')
-  const unconfirmed = job.data.items.filter((i) => i.state === 'UNCONFIRMED')
+  // INTENT는 중단할 때 이미 보내 서버가 결과를 확인하고 있는 곡이다.
+  const unconfirmed = job.data.items.filter((i) => ['UNCONFIRMED', 'INTENT'].includes(i.state))
   // SKIPPED는 YouTube Music에서 같은 곡을 찾지 못해 제외한 곡이다.
   const missed = job.data.items.filter((i) => ['FAILED', 'SKIPPED'].includes(i.state))
   const playlists = job.data.targets.filter((t) => t.remoteId)

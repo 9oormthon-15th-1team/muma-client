@@ -27,7 +27,11 @@ pnpm install
 
 ```dotenv
 VITE_API_BASE_URL=http://localhost:8080
+# 없으면 사용 통계를 보내지 않습니다
+VITE_AMPLITUDE_API_KEY=
 ```
+
+사용 통계와 화면 기록은 사용자가 약관에 동의한 뒤 Amplitude로 보냅니다. 이벤트 목록과 추가 규칙은 [docs/analytics.md](docs/analytics.md)에 있습니다.
 
 | 명령 | 설명 |
 |---|---|
@@ -69,6 +73,6 @@ React 18, TypeScript, Vite 6, [CRXJS](https://crxjs.dev), Tailwind CSS 4, Vitest
 확장은 `main`에 병합해도 자동으로 배포되지 않습니다. 새 버전은 다음 순서로 출시합니다.
 
 1. `package.json`의 `version`을 올립니다.
-2. `VITE_API_BASE_URL=https://api.muma.page pnpm zip`을 실행합니다.
+2. `VITE_API_BASE_URL=https://api.muma.page VITE_AMPLITUDE_API_KEY=<운영 프로젝트 키> pnpm zip`을 실행합니다. 키를 빼면 통계를 보내지 않는 빌드가 됩니다.
 3. `dist/manifest.json`의 `host_permissions`에 `https://api.muma.page/*`가 있는지 확인합니다.
 4. `muma-client.zip`을 [Chrome 웹 스토어 개발자 대시보드](https://chrome.google.com/webstore/devconsole)에 올려 심사를 받습니다.

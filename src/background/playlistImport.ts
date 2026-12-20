@@ -1,3 +1,4 @@
+import { errorCode, track } from '../lib/analytics'
 import { memberKeyFromMlcp } from '../lib/melonClient'
 import { needsSongs, pendingPlaylistKey, songKeys, type LoadedSongs } from '../lib/playlistPreview'
 import type { ExtractResult, Playlist, PlaylistRead, SourcePlatform } from '../lib/types'
@@ -14,6 +15,11 @@ let loadingAll: string | undefined
 export const isImporting = () => importing
 export const isLoadingSongs = () => loadingAll !== undefined
 
+/** 사용자에게 보일 안내와 원인 코드를 함께 담는다 */
+class ImportError extends Error {
+  constructor(message: string, readonly code: string) { super(message) }
+}
+
 async function melonMember() {
   const direct = await chrome.cookies.get({ url: 'https://www.melon.com', name: 'keyCookie' })
   const mlcp = await chrome.cookies.get({ url: 'https://www.melon.com', name: 'MLCP' })
@@ -26,9 +32,9 @@ async function readMelon(read: PlaylistRead): Promise<ExtractResult> {
   if (outcome.ok) return outcome.result
   if (outcome.code === 'NOT_LOGGED_IN') {
     await openMelonLogin()
-    throw new Error('멜론 로그인 후 다시 가져오기를 눌러 주세요.')
+    throw new ImportError('멜론 로그인 후 다시 가져오기를 눌러 주세요.', outcome.code)
   }
-  throw new Error(`목록을 가져오지 못했습니다: ${outcome.code}`)
+  throw new ImportError(`목록을 가져오지 못했습니다: ${outcome.code}`, outcome.code)
 }
 
 async function readGenie(read: PlaylistRead): Promise<ExtractResult> {
@@ -38,10 +44,10 @@ async function readGenie(read: PlaylistRead): Promise<ExtractResult> {
     const code = e instanceof Error ? e.message : String(e)
     if (code === 'NOT_LOGGED_IN') {
       await openGenieLogin()
-      throw new Error('지니 로그인 후 다시 가져오기를 눌러 주세요.')
+      throw new ImportError('지니 로그인 후 다시 가져오기를 눌러 주세요.', code)
     }
-    if (code === 'PLAYLIST_LIST_EMPTY') throw new Error('지니에 만든 플레이리스트가 없습니다.')
-    throw new Error(`목록을 가져오지 못했습니다: ${code}`)
+    if (code === 'PLAYLIST_LIST_EMPTY') throw new ImportError('지니에 만든 플레이리스트가 없습니다.', code)
+    throw new ImportError(`목록을 가져오지 못했습니다: ${code}`, code)
   }
 }
 
@@ -109,6 +115,7 @@ export async function importPlaylists(platform: SourcePlatform): Promise<void> {
   if (importing || readingSongs) return
   importing = true
   loadingAll = undefined
+  void track('import_started', { platform })
   // 확장 API를 부르면 워커의 유휴 종료 시간이 다시 시작된다.
   const heartbeat = setInterval(() => void chrome.storage.local.get('muma_notice_v2'), HEARTBEAT_MS)
   try {
@@ -122,7 +129,9 @@ export async function importPlaylists(platform: SourcePlatform): Promise<void> {
       return songKeys(playlist).map(({ key }) => [key, true])
     }))
     await chrome.storage.local.set({ muma_draft_v2: { extracted, selected } })
+    void track('import_completed', { platform, playlists: extracted.playlists.length })
   } catch (e) {
+    void track('import_failed', { platform, code: errorCode(e) })
     await chrome.storage.local.set({ muma_notice_v2: e instanceof Error ? e.message : '목록을 가져오지 못했습니다.' })
   } finally {
     clearInterval(heartbeat)

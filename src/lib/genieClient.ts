@@ -141,8 +141,15 @@ export async function extractAllFromGenie(read?: PlaylistRead): Promise<ExtractR
   }
   const playlists: Playlist[] = []
   for (const ref of refs) {
-    const songs = await readPages((page) => `/myMusic/myfolder?mxnm=${encodeURIComponent(ref.seq)}&pg=${page}`, parseGenieSongs, (song) => song.songId)
-    if (ref.songCount !== undefined && songs.length !== ref.songCount) throw new Error('SONG_COUNT_MISMATCH')
+    let songs: Song[]
+    try {
+      songs = await readPages((page) => `/myMusic/myfolder?mxnm=${encodeURIComponent(ref.seq)}&pg=${page}`, parseGenieSongs, (song) => song.songId)
+      if (ref.songCount !== undefined && songs.length !== ref.songCount) throw new Error('SONG_COUNT_MISMATCH')
+    } catch (e) {
+      // 고른 목록의 곡을 읽을 때는 읽지 못한 목록만 빼고 돌려준다.
+      if (read?.type !== 'songs') throw e
+      continue
+    }
     playlists.push({ seq: ref.seq, title: ref.title, songCount: songs.length, songs: songs.map((song, index) => ({ ...song, trackNo: index + 1 })), platform: 'GENIE' })
   }
   return { playlists, extractedAt }

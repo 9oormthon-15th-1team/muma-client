@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { describe, beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { extractAll, fetchPlaylistSongs, checkMelonSession } from './melonClient'
 import { parsePlaylistSeqs, parseSongList } from './melonParser'
 vi.mock('./melonParser', () => ({ parseSongList: vi.fn(), parsePlaylistSeqs: vi.fn(() => []) }))
@@ -51,4 +51,17 @@ it('loads the Melon index without songs and later reads only the requested playl
   '/mymusic/playlist/mymusicplaylistview_listSong.htm?plylstSeq=2',
   '/mymusic/playlist/mymusicplaylistview_listPagingSong.htm?plylstSeq=2&startIndex=51&pageSize=50',
  ])
+})
+
+describe('고른 목록의 곡을 읽을 때', () => {
+ const playlists = ['1', '2'].map((seq) => ({ seq, title: seq, songCount: 0, songs: [], pendingSongs: {} }))
+ it('읽지 못한 목록만 빼고 돌려준다', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(response('알 수 없는 화면')).mockResolvedValue(response('<tbody></tbody>'))
+  vi.mocked(parseSongList).mockReturnValueOnce([]).mockReturnValueOnce([song(1)]).mockReturnValueOnce([])
+  expect((await extractAll('123', { type: 'songs', playlists })).playlists.map((p) => p.seq)).toEqual(['2'])
+ })
+ it('로그인이 풀렸으면 멈춘다', async () => {
+  vi.mocked(fetch).mockResolvedValue(response('<form id="login_form"></form>'))
+  await expect(extractAll('123', { type: 'songs', playlists })).rejects.toThrow('NOT_LOGGED_IN')
+ })
 })
