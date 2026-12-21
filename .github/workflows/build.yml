@@ -1,0 +1,46 @@
+name: Build
+# main은 운영 값으로, develop은 개발 값으로 확장을 빌드한다. 값은 GitHub Environment의 변수로 관리한다.
+# 확장에 그대로 들어가 공개되는 값이라 Secret이 아닌 변수로 둔다.
+on:
+  push:
+    branches: [main, develop]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+    env:
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+      VITE_AMPLITUDE_API_KEY: ${{ vars.VITE_AMPLITUDE_API_KEY }}
+      BUILD_MODE: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+    steps:
+      # 키가 없어도 빌드는 성공하고 통계만 빠지므로 먼저 확인한다.
+      - name: 환경 변수 확인
+        run: |
+          : "${VITE_API_BASE_URL:?$BUILD_MODE 환경에 VITE_API_BASE_URL이 없습니다}"
+          : "${VITE_AMPLITUDE_API_KEY:?$BUILD_MODE 환경에 VITE_AMPLITUDE_API_KEY가 없습니다}"
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build --mode "$BUILD_MODE"
+      # 내려받은 production 파일은 그대로 Chrome 웹 스토어에 올릴 수 있다.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muma-client-${{ github.ref_name == 'main' && 'production' || 'development' }}
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
