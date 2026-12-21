@@ -1,8 +1,12 @@
 // Amplitude로 보내는 사용 통계. 약관과 처리방침에 동의한 뒤에만 보낸다.
 // 단계별 이벤트는 HTTP API로 보낸다. 팝업이 닫힌 뒤에도 서비스 워커가 보내야 하는데 SDK는 거기서 돌지 않는다.
 // 팝업의 클릭과 화면 기록은 popup/recording.ts의 SDK가 맡는다.
+import { CONSENT_KEY, hasConsented } from './policy'
+
 const ENDPOINT = 'https://api2.amplitude.com/2/httpapi'
 const STORAGE_KEY = 'muma_analytics_v1'
+// 이미 보낸 결과 화면. 작업 ID가 들어 있으므로 기기에만 두고 보내지 않는다.
+const VIEWED_KEY = 'muma_viewed_v1'
 
 /**
  * 보내는 이벤트와 속성. 개인정보처리방침의 '사용 통계' 항목과 같아야 한다.
@@ -26,6 +30,10 @@ interface Events {
 const savedDeviceId = async (): Promise<string | undefined> =>
   (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY]?.deviceId
 
+/** 보내도 되는 식별자. 약관이 바뀌었으면 식별자가 남아 있어도 다시 동의할 때까지 보내지 않는다. */
+const activeDeviceId = async (): Promise<string | undefined> =>
+  (await hasConsented()) ? savedDeviceId() : undefined
+
 /** 약관에 동의하면 계정과 관계없는 무작위 식별자를 만든다. 로그아웃하거나 계정을 삭제하면 저장소와 함께 지워진다. */
 export async function enableAnalytics(): Promise<void> {
   if (await savedDeviceId()) return
@@ -36,9 +44,10 @@ export async function enableAnalytics(): Promise<void> {
 export function watchAnalytics(onChange: (apiKey: string, deviceId: string | undefined) => void): void {
   const apiKey = import.meta.env.VITE_AMPLITUDE_API_KEY
   if (!apiKey) return
-  void savedDeviceId().then((deviceId) => { if (deviceId) onChange(apiKey, deviceId) })
+  void activeDeviceId().then((deviceId) => { if (deviceId) onChange(apiKey, deviceId) })
   chrome.storage.onChanged.addListener((changes) => {
-    if (changes[STORAGE_KEY]) onChange(apiKey, changes[STORAGE_KEY].newValue?.deviceId)
+    // 다시 동의하면 식별자는 그대로고 동의 기록만 바뀐다.
+    if (changes[STORAGE_KEY] || changes[CONSENT_KEY]) void activeDeviceId().then((deviceId) => onChange(apiKey, deviceId))
   })
 }
 
@@ -63,7 +72,7 @@ export async function track<Name extends keyof Events>(
   if (!apiKey) return
   const time = Date.now()
   try {
-    const deviceId = await savedDeviceId()
+    const deviceId = await activeDeviceId()
     if (!deviceId) return
     await fetch(ENDPOINT, {
       method: 'POST',
@@ -86,4 +95,17 @@ export async function track<Name extends keyof Events>(
   } catch {
     // 연결이 끊겼거나 차단됐으면 버린다.
   }
+}
+
+/** 화면을 다시 열어도 key마다 한 번만 보낸다. 보낼 수 없을 때 본 것은 기억하지 않는다. */
+export async function trackOnce<Name extends keyof Events>(
+  key: string,
+  name: Name,
+  ...properties: Events[Name] extends undefined ? [] : [Events[Name]]
+): Promise<void> {
+  if (!import.meta.env.VITE_AMPLITUDE_API_KEY || !(await activeDeviceId())) return
+  const viewed: string[] = (await chrome.storage.local.get(VIEWED_KEY))[VIEWED_KEY] ?? []
+  if (viewed.includes(key)) return
+  await chrome.storage.local.set({ [VIEWED_KEY]: [...viewed, key] })
+  await track(name, ...properties)
 }

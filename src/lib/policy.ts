@@ -8,7 +8,7 @@ export const GOOGLE_PRIVACY_URL = 'https://policies.google.com/privacy'
 // 사용자가 muma의 Google 권한을 직접 취소하는 곳
 export const GOOGLE_PERMISSIONS_URL = 'https://myaccount.google.com/connections'
 
-const CONSENT_KEY = 'muma_consent_v1'
+export const CONSENT_KEY = 'muma_consent_v1'
 
 /** 지금 버전의 문서에 동의했는지 */
 export async function hasConsented(): Promise<boolean> {

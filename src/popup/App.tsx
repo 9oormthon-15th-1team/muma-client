@@ -14,7 +14,7 @@ import { HistoryScreen } from './screens/HistoryScreen'
 import { AccountScreen } from './screens/AccountScreen'
 import { ConsentScreen } from './screens/ConsentScreen'
 import { hasConsented, recordConsent } from '../lib/policy'
-import { enableAnalytics, track } from '../lib/analytics'
+import { enableAnalytics, track, trackOnce } from '../lib/analytics'
 
 const FAST_POLL_MS = 500
 const POLL_MS = 2000
@@ -238,14 +238,16 @@ export function App() {
     return () => { current = false; clearTimeout(timer) }
   }, [job?.id, job?.status, moving, !!job && isSettling(job)])
 
-  // 끝난 작업의 결과를 본 시점을 남긴다. 팝업을 닫고 다시 열면 또 남으므로 정확한 완료 수는 서버 지표로 센다.
+  // 끝난 작업의 결과를 처음 본 시점을 남긴다. 결과를 보지 않으면 남지 않으므로 정확한 완료 수는 서버 지표로 센다.
+  // 중단한 직후에는 들어간 곡 수가 바뀔 수 있어 확인이 끝난 뒤에 남긴다.
+  const settling = !!job && isSettling(job)
   useEffect(() => {
-    if (!job || isRunning(job) || moving) return
-    const { kind, status, data: { items } } = job
+    if (!job || isRunning(job) || moving || settling) return
+    const { id, kind, status, data: { items } } = job
     const count = (...states: string[]) => items.filter((i) => states.includes(i.state)).length
-    if (kind === 'MATCH') void track('review_viewed', { status, tracks: items.length, found: items.filter((i) => i.videoId).length })
-    else void track('transfer_result_viewed', { status, added: count('ADDED'), failed: count('FAILED', 'UNCONFIRMED') })
-  }, [job?.id, job?.status, moving])
+    if (kind === 'MATCH') void trackOnce(`${id}:${status}`, 'review_viewed', { status, tracks: items.length, found: items.filter((i) => i.videoId).length })
+    else void trackOnce(`${id}:${status}`, 'transfer_result_viewed', { status, added: count('ADDED'), failed: count('FAILED', 'UNCONFIRMED') })
+  }, [job?.id, job?.status, moving, settling])
 
   // 확인 화면을 다시 열어도 사용자가 바꾼 선택이 남도록 저장해 둔다.
   useEffect(() => {

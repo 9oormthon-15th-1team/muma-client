@@ -609,6 +609,47 @@ describe('계정 관리', () => {
  })
 })
 
+describe('결과를 본 통계', () => {
+ const result = (status: string, state: string) => ({ id: 'job', kind: 'TRANSFER', status, data: { targets: [], items: [
+  { source: { playlistId: '1', position: 1, songId: '1', title: '첫 곡', artists: '가수' }, state },
+ ] } })
+ const request = vi.fn(async (_url: string, _init: { body: string }) => new Response('{}'))
+ const results = () => request.mock.calls.map(([, init]) => JSON.parse(init.body).events[0]).filter((e) => e.event_type === 'transfer_result_viewed')
+ const open = async (job: object) => {
+  vi.mocked(api).mockImplementation(async (path) => (path === '/me' ? { id: 'user' } : job) as never)
+  await act(async () => { root.render(<App />) })
+ }
+ const reopen = async (job: object) => {
+  await act(async () => root.unmount())
+  root = createRoot(element)
+  await open(job)
+ }
+ beforeEach(() => {
+  const saved: Record<string, unknown> = { muma_active_v2: { id: 'job', kind: 'TRANSFER' }, muma_analytics_v1: { deviceId: 'device' } }
+  request.mockClear()
+  vi.stubEnv('VITE_AMPLITUDE_API_KEY', 'test-key')
+  vi.stubGlobal('fetch', request)
+  vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '1.2.3' }), sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: {
+   get: vi.fn(async () => ({ ...saved })), set: vi.fn(async (value: object) => { Object.assign(saved, value) }), remove: vi.fn(async () => undefined),
+  } } })
+ })
+ afterEach(() => vi.unstubAllEnvs())
+
+ it('팝업을 다시 열어도 같은 결과는 한 번만 남긴다', async () => {
+  await open(result('COMPLETED', 'ADDED'))
+  await reopen(result('COMPLETED', 'ADDED'))
+  expect(results()).toHaveLength(1)
+  expect(results()[0].event_properties).toEqual({ status: 'COMPLETED', added: 1, failed: 0 })
+ })
+ it('중단한 이전은 들어간 곡을 확인한 뒤에 남긴다', async () => {
+  await open(result('CANCELLED', 'INTENT'))
+  expect(results()).toHaveLength(0)
+  await reopen(result('CANCELLED', 'ADDED'))
+  expect(results()).toHaveLength(1)
+  expect(results()[0].event_properties).toMatchObject({ status: 'CANCELLED', added: 1 })
+ })
+})
+
 describe('이용약관과 개인정보처리방침 동의', () => {
  const storage = () => {
   const local = { get: vi.fn(async () => ({})), set: vi.fn(async () => undefined), remove: vi.fn(async () => undefined) }
