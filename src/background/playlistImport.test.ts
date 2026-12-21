@@ -133,6 +133,14 @@ describe('플레이리스트 가져오기', () => {
       expect(isImporting()).toBe(false)
     })
 
+    it('읽는 중에 지니 탭이 닫히면 다시 시도하도록 알린다', async () => {
+      vi.mocked(extractFromGenie).mockRejectedValue(new Error('A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'))
+      await importPlaylists('GENIE')
+      expect(openGenieLogin).not.toHaveBeenCalled()
+      expect(saved.muma_notice_v2).toBe('지니 탭이 닫혀 가져오지 못했어요. 다시 시도해 주세요.')
+      expect(isImporting()).toBe(false)
+    })
+
     it('플레이리스트가 없으면 그렇다고 알린다', async () => {
       vi.mocked(extractFromGenie).mockRejectedValue(new Error('PLAYLIST_LIST_EMPTY'))
       await importPlaylists('GENIE')
