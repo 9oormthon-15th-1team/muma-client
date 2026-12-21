@@ -39,14 +39,19 @@ describe('콘텐츠 스크립트의 가져오기 실패 처리', () => {
   describe('지니', () => {
     const read = { type: 'EXTRACT_GENIE', read: { type: 'list' } }
 
-    it('로그인하지 않았으면 오류로 남기지 않고 로그인이 필요하다고 답한다', async () => {
-      respondWith(200, '<html>로그인</html>')
+    afterEach(() => { document.body.innerHTML = '' })
+
+    it('로그인하지 않은 탭은 곧 홈으로 이동하므로 목록을 요청하지 않고 로그인이 필요하다고 바로 답한다', async () => {
       await import('./genie')
-      expect(await request(read)).toEqual({ ok: false, error: 'NOT_LOGGED_IN' })
+      const respond = vi.fn()
+      listener(read, undefined, respond)
+      expect(respond.mock.calls).toEqual([[{ ok: false, error: 'NOT_LOGGED_IN' }]])
+      expect(fetch).not.toHaveBeenCalled()
       expect(console.error).not.toHaveBeenCalled()
     })
 
     it('로그인과 관계없는 실패는 오류로 남긴다', async () => {
+      document.body.innerHTML = '<div class="wrap_md_playlist"></div>'
       respondWith(503)
       await import('./genie')
       expect(await request(read)).toEqual({ ok: false, error: 'GENIE_HTTP_503' })
