@@ -37,6 +37,12 @@ export function parseGeniePlaylists(html: string): GeniePlaylistRef[] {
   return refs
 }
 
+/** 표지 주소는 이미지 서버를 생략한 채 적혀 있기도 하다. 앨범 표지가 아닌 주소는 버린다. */
+function genieCoverUrl(src: string | null | undefined): string | undefined {
+  const path = src?.match(/^(?:(?:https?:)?\/\/image\.genie\.co\.kr)?(\/y\/image\/img_album\/[^?#]+)/i)?.[1]
+  return path && `https://image.genie.co.kr${path}`
+}
+
 export function parseGenieSongs(html: string): Song[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const songs: Song[] = []
@@ -57,6 +63,7 @@ export function parseGenieSongs(html: string): Song[] {
       album: clean(albumLink?.textContent),
       artistIds: artistLink?.getAttribute('onclick')?.match(/fnViewArtist\((\d+)\)/)?.[1],
       albumId: albumLink?.getAttribute('onclick')?.match(/fnViewAlbumLayer\((\d+)\)/)?.[1],
+      coverUrl: genieCoverUrl(row.querySelector('a.cover img')?.getAttribute('src')),
     })
   }
   return songs

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, ApiError, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type Job } from '../service/client'
+import { api, ApiError, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type Job, type JobSummary } from '../service/client'
+import { fetchJob, fetchSummaries, refreshJob } from '../service/jobs'
 import { needsSongs, pendingPlaylistKey, songKeys, songSelectionKey, withSongs, withSongSelection, type LoadedSongs } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
 import type { ExtractResult, Playlist, SourcePlatform } from '../lib/types'
@@ -80,8 +81,6 @@ const isSettling = (job: Job) => job.status === 'CANCELLED' && job.data.items.so
 const quoteTitles = (playlists: Playlist[]) =>
   playlists.slice(0, 3).map((p) => `'${p.title}'`).join(', ') + (playlists.length > 3 ? ` 외 ${playlists.length - 3}개` : '')
 
-const jobPath = (kind: string, id: string) => `/${kind === 'MATCH' ? 'matches' : 'transfers'}/${id}`
-
 export function App() {
   const [checking, setChecking] = useState(true)
   // 이용약관과 개인정보처리방침에 동의했는지. 확인하기 전에는 undefined다
@@ -104,7 +103,7 @@ export function App() {
   const [choices, setChoices] = useState<Record<string, string>>({})
   // 사용자가 후보를 직접 고른 곡. 이 선택만 다른 사용자와 나누는 곡 연결에 반영된다
   const [reviewed, setReviewed] = useState<string[]>([])
-  const [history, setHistory] = useState<Job[]>([])
+  const [history, setHistory] = useState<JobSummary[]>([])
 
   // busy는 다시 그려진 뒤에야 버튼을 막으므로, 그 전의 연타는 ref로 막는다.
   const running = useRef(false)
@@ -154,7 +153,7 @@ export function App() {
     }
     if (saved.muma_active_v2) {
       try {
-        setJob(await api<Job>(jobPath(saved.muma_active_v2.kind, saved.muma_active_v2.id)))
+        setJob(await fetchJob(saved.muma_active_v2.kind, saved.muma_active_v2.id))
       } catch (e) {
         // 보관 기간이 지났거나 없는 작업은 잊는다.
         if (e instanceof ApiError && [404, 410].includes(e.status)) await chrome.storage.local.remove('muma_active_v2')
@@ -187,7 +186,7 @@ export function App() {
     const onChanged = (changes: Record<string, chrome.storage.StorageChange>) => {
       if (changes.muma_move_v2) setMovingId(changes.muma_move_v2.newValue?.matchId)
       const active = changes.muma_active_v2?.newValue
-      if (active?.kind === 'TRANSFER') void api<Job>(jobPath(active.kind, active.id)).then((next) => { setJob(next); setView('flow') }).catch(() => {})
+      if (active?.kind === 'TRANSFER') void fetchJob(active.kind, active.id).then((next) => { setJob(next); setView('flow') }).catch(() => {})
       const draft = changes.muma_draft_v2
       if (draft?.newValue && draft.newValue.extracted.extractedAt !== draft.oldValue?.extracted.extractedAt) {
         setExtracted(draft.newValue.extracted)
@@ -219,13 +218,18 @@ export function App() {
     const settling = !!job && isSettling(job)
     if (!job || !(isRunning(job) || moving || settling)) return
     let current = true
+    // 그 뒤에 바뀐 곡만 받아 합치도록 마지막으로 받은 작업을 기억한다.
+    let known = job
     let timer: ReturnType<typeof setTimeout>
     const started = Date.now()
     const next = () => {
       if (settling && Date.now() - started > SETTLE_MS) return
       timer = setTimeout(() => {
-        void api<Job>(jobPath(job.kind, job.id))
-          .then((latest) => { if (current) setJob(latest) })
+        void refreshJob(known)
+          .then((latest) => {
+            known = latest
+            if (current) setJob(latest)
+          })
           .catch(() => setError('진행 상태를 불러오지 못했습니다. 다시 열어 확인해 주세요.'))
           .finally(() => { if (current) next() })
       }, pollDelay(Date.now() - started))
@@ -309,6 +313,9 @@ export function App() {
       artists: s.artist,
       album: s.album,
       ...(s.durationSeconds !== undefined ? { durationSeconds: s.durationSeconds } : {}),
+      // 서버가 곡의 썸네일로 쓸 앨범 표지를 찾는 데 쓴다.
+      ...(s.albumId && /^\d+$/.test(s.albumId) ? { albumId: s.albumId } : {}),
+      ...(s.coverUrl ? { coverUrl: s.coverUrl } : {}),
     })))
     .filter((s) => selected[itemKey(s)])
 
@@ -360,11 +367,12 @@ export function App() {
   }
 
   const openHistory = async () => {
-    setHistory([...(await api<Job[]>('/transfers')), ...(await api<Job[]>('/matches'))])
+    setHistory([...(await fetchSummaries('TRANSFER')), ...(await fetchSummaries('MATCH'))])
     setView('history')
   }
 
-  const openJob = (next: Job) => {
+  const openJob = async ({ kind, id }: JobSummary) => {
+    const next = await fetchJob(kind, id)
     setChoices({})
     setReviewed([])
     setJob(next)
@@ -380,7 +388,7 @@ export function App() {
     setView('flow')
   }
 
-  const runningTransfers = async () => (await api<Job[]>('/transfers')).filter(isRunning)
+  const runningTransfers = async () => (await fetchSummaries('TRANSFER')).filter(isRunning)
 
   /** 이전 중이면 끊긴다고 알리고 계속할지 묻는다. */
   const confirmInterrupt = async (action: string) =>
@@ -511,7 +519,7 @@ export function App() {
         </ScreenLayout>
       )
     }
-    if (view === 'history') return <HistoryScreen jobs={history} labels={labels} onBack={goHome} onOpen={openJob} />
+    if (view === 'history') return <HistoryScreen jobs={history} labels={labels} onBack={goHome} onOpen={(summary) => void run(() => openJob(summary))} />
     if (view === 'account') {
       return (
         <AccountScreen

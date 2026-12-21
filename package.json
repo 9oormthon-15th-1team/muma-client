@@ -1,6 +1,6 @@
 {
   "name": "muma",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "멜론·지니 플레이리스트를 YouTube Music으로 옮깁니다.",
   "type": "module",
   "private": true,
