@@ -14,7 +14,7 @@ const VIEWED_KEY = 'muma_viewed_v1'
  */
 interface Events {
   popup_opened: undefined
-  google_connected: { purpose: string; youtube: boolean }
+  google_connected: { purpose: string; youtube: boolean; code?: string }
   google_connect_failed: { purpose: string; code: string }
   import_started: { platform: string }
   import_completed: { platform: string; playlists: number }

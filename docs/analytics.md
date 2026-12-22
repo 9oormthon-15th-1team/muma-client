@@ -31,7 +31,7 @@ SDK에 든 원격 스크립트 로더는 `vite.config.ts`에서 뺀다. `@amplit
 | 이벤트 | 시점 | 속성 |
 |---|---|---|
 | `popup_opened` | 동의한 사용자가 팝업을 열었을 때 | 없음 |
-| `google_connected` | Google 로그인이나 YouTube 연결을 마쳤을 때 | `purpose`(`login`, `youtube`), `youtube`(YouTube 권한 여부) |
+| `google_connected` | Google 로그인이나 YouTube 연결을 마쳤을 때 | `purpose`(`login`, `youtube`), `youtube`(YouTube 연결 여부), `code`(로그인했지만 YouTube를 연결하지 못한 이유, 그때만) |
 | `google_connect_failed` | 연결을 취소했거나 실패했을 때 | `purpose`, `code` |
 | `import_started` | 플레이리스트 가져오기를 시작할 때 | `platform` |
 | `import_completed` | 목록을 가져왔을 때 | `platform`, `playlists` |
