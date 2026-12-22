@@ -75,9 +75,11 @@ export async function loadPlaylistSongs(platform: SourcePlatform, playlists: Pla
  */
 export async function loadAllSongs(): Promise<void> {
   if (importing || readingSongs || isLoadingSongs()) return
-  const saved = async (): Promise<{ muma_draft_v2?: { extracted: ExtractResult }; muma_songs_v2?: LoadedSongs }> =>
-    chrome.storage.local.get(['muma_draft_v2', 'muma_songs_v2'])
-  const { muma_draft_v2: draft, muma_songs_v2: before } = await saved()
+  // 저장한 곡은 이어서 읽을 위치를 정할 때만 필요하다.
+  const { muma_draft_v2: draft, muma_songs_v2: before }: {
+    muma_draft_v2?: { extracted: ExtractResult }
+    muma_songs_v2?: LoadedSongs
+  } = await chrome.storage.local.get(['muma_draft_v2', 'muma_songs_v2'])
   if (!draft || importing || isLoadingSongs()) return
   const { extractedAt, playlists } = draft.extracted
   const loaded = before?.extractedAt === extractedAt ? [...before.playlists] : []
@@ -87,7 +89,8 @@ export async function loadAllSongs(): Promise<void> {
   const heartbeat = setInterval(() => void chrome.storage.local.get('muma_notice_v2'), HEARTBEAT_MS)
   const save = (done: boolean) => chrome.storage.local.set({ muma_songs_v2: { extractedAt, playlists: loaded, done } satisfies LoadedSongs })
   // 새로 가져왔거나, 곡을 찾기 시작했거나, 로그아웃해 목록이 사라졌으면 더 읽지도 저장하지도 않는다.
-  const current = async () => loadingAll === extractedAt && (await saved()).muma_draft_v2?.extracted.extractedAt === extractedAt
+  const current = async () => loadingAll === extractedAt &&
+    (await chrome.storage.local.get('muma_draft_v2')).muma_draft_v2?.extracted.extractedAt === extractedAt
   const onRead = async (playlist?: Playlist) => {
     if (!(await current())) return false
     if (playlist) {
