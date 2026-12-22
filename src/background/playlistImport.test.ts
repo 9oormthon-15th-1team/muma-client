@@ -18,7 +18,8 @@ describe('플레이리스트 가져오기', () => {
     vi.stubGlobal('chrome', {
       cookies: { get: vi.fn(async ({ name }: { name: string }) => name === 'keyCookie' ? cookie : null) },
       storage: { local: {
-        get: vi.fn(async () => saved),
+        get: vi.fn(async (keys: string | string[]) =>
+          Object.fromEntries([keys].flat().map((key) => [key, saved[key]]))),
         set: vi.fn(async (value: object) => { Object.assign(saved, value) }),
         remove: vi.fn(async (keys: string[]) => { for (const key of keys) delete saved[key] }),
       } },
@@ -93,6 +94,24 @@ describe('플레이리스트 가져오기', () => {
       })
       await loadAllSongs()
       expect(saved.muma_songs_v2).toEqual({ extractedAt: 'new', playlists: [full('1'), full('2')], done: true })
+      expect(vi.mocked(chrome.storage.local.get).mock.calls).toEqual([
+        [['muma_draft_v2', 'muma_songs_v2']],
+        ['muma_draft_v2'],
+        ['muma_draft_v2'],
+      ])
+    })
+
+    it('가져오기가 바뀌면 이전 목록의 곡으로 새 결과를 덮어쓰지 않는다', async () => {
+      saved = { muma_draft_v2: { extracted: list } }
+      let keepReading: boolean | undefined
+      vi.mocked(extractEachFromMelon).mockImplementation(async (_member, _playlists, onRead) => {
+        saved = { muma_draft_v2: { extracted: { ...list, extractedAt: 'newer' } } }
+        keepReading = await onRead(full('1'))
+      })
+      await loadAllSongs()
+      expect(keepReading).toBe(false)
+      expect(saved.muma_songs_v2).toBeUndefined()
+      expect(isLoadingSongs()).toBe(false)
     })
 
     it('로그아웃하거나 곡을 찾기 시작해 목록이 사라지면 멈추고 아무것도 남기지 않는다', async () => {
