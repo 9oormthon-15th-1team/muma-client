@@ -130,6 +130,26 @@ describe('YouTube 계정 연결', () => {
     expect(saved.muma_draft_v2).toBeUndefined()
   })
 
+  describe('연결 통계', () => {
+    const connected = async (redirect: string) => {
+      const track = vi.spyOn(await import('../lib/analytics'), 'track').mockResolvedValue(undefined)
+      stubFetch(() => reply({}))
+      vi.mocked(chrome.identity.launchWebAuthFlow).mockResolvedValueOnce(redirect)
+      await connect()
+      return track
+    }
+
+    it('YouTube를 연결하지 못한 로그인은 이유 코드를 함께 남긴다', async () => {
+      expect(await connected('https://extension.chromiumapp.org/muma?code=ticket&state=state&youtube=YOUTUBE_PERMISSION_REQUIRED'))
+        .toHaveBeenCalledWith('google_connected', { purpose: 'youtube', youtube: false, code: 'YOUTUBE_PERMISSION_REQUIRED' })
+    })
+
+    it('YouTube까지 연결했으면 이유 코드를 남기지 않는다', async () => {
+      expect(await connected('https://extension.chromiumapp.org/muma?code=ticket&state=state'))
+        .toHaveBeenCalledWith('google_connected', { purpose: 'youtube', youtube: true })
+    })
+  })
+
   it('로그인만 할 때는 이전을 접수하지 않는다', async () => {
     const calls = stubFetch(() => reply({}))
     expect(await connect()).toEqual({ ok: true })

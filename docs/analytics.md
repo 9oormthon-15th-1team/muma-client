@@ -9,7 +9,7 @@
 
 ## 보내는 조건
 
-- 빌드에 `VITE_AMPLITUDE_API_KEY`가 있고, 사용자가 약관과 처리방침에 동의한 뒤에만 보낸다.
+- 빌드에 `VITE_AMPLITUDE_API_KEY`가 있고, 사용자가 약관과 처리방침에 동의한 뒤에만 보낸다. `POLICY_VERSION`이 바뀌면 다시 동의할 때까지 보내지 않는다.
 - 켤 때 만든 무작위 식별자로만 구분한다. muma 계정과 연결하지 않으며, 로그아웃하거나 계정을 삭제하면 식별자를 지운다.
 - 로그아웃하면 다음에 팝업을 열 때 새 사용자로 집계된다.
 
@@ -31,19 +31,19 @@ SDK에 든 원격 스크립트 로더는 `vite.config.ts`에서 뺀다. `@amplit
 | 이벤트 | 시점 | 속성 |
 |---|---|---|
 | `popup_opened` | 동의한 사용자가 팝업을 열었을 때 | 없음 |
-| `google_connected` | Google 로그인이나 YouTube 연결을 마쳤을 때 | `purpose`(`login`, `youtube`), `youtube`(YouTube 권한 여부) |
+| `google_connected` | Google 로그인이나 YouTube 연결을 마쳤을 때 | `purpose`(`login`, `youtube`), `youtube`(YouTube 연결 여부), `code`(로그인했지만 YouTube를 연결하지 못한 이유, 그때만) |
 | `google_connect_failed` | 연결을 취소했거나 실패했을 때 | `purpose`, `code` |
 | `import_started` | 플레이리스트 가져오기를 시작할 때 | `platform` |
 | `import_completed` | 목록을 가져왔을 때 | `platform`, `playlists` |
 | `import_failed` | 가져오지 못했을 때 | `platform`, `code` |
 | `search_started` | 곡 찾기가 접수됐을 때 | `platform`, `playlists`, `tracks` |
 | `search_rejected` | 곡 찾기를 접수하지 못했을 때 | `code` |
-| `review_viewed` | 끝난 곡 찾기의 결과를 봤을 때 | `status`, `tracks`, `found` |
+| `review_viewed` | 끝난 곡 찾기의 결과를 처음 봤을 때 | `status`, `tracks`, `found` |
 | `transfer_started` | 이전이 접수됐을 때 | `tracks`, `skipped`, `reviewed`(직접 고른 곡) |
 | `transfer_rejected` | 이전을 접수하지 못했을 때 | `code` |
-| `transfer_result_viewed` | 끝나거나 멈춘 이전의 결과를 봤을 때 | `status`, `added`, `failed` |
+| `transfer_result_viewed` | 끝나거나 멈춘 이전의 결과를 처음 봤을 때 | `status`, `added`, `failed` |
 
-`review_viewed`와 `transfer_result_viewed`는 팝업을 다시 열면 또 남고, 결과를 보지 않으면 남지 않는다. 실제 완료 수는 `muma-backend`의 작업 통계로 센다.
+`review_viewed`와 `transfer_result_viewed`는 작업과 상태마다 한 번만 남는다(`trackOnce`). 0.3.0까지는 결과를 다시 열 때마다 남았으므로 횟수를 비교할 때 버전을 나눠 본다. 결과를 보지 않으면 남지 않으므로 실제 완료 수는 `muma-backend`의 작업 통계로 센다.
 
 ## 이벤트를 추가할 때
 

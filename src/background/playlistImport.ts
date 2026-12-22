@@ -46,6 +46,8 @@ async function readGenie(read: PlaylistRead): Promise<ExtractResult> {
       await openGenieLogin()
       throw new ImportError('지니 로그인 후 다시 가져오기를 눌러 주세요.', code)
     }
+    // 읽는 중에 탭이 닫히거나 다른 페이지로 이동하면 Chrome이 이 문구로 알린다.
+    if (code.includes('message channel closed')) throw new ImportError('지니 탭이 닫혀 가져오지 못했어요. 다시 시도해 주세요.', 'TAB_CLOSED')
     if (code === 'PLAYLIST_LIST_EMPTY') throw new ImportError('지니에 만든 플레이리스트가 없습니다.', code)
     throw new ImportError(`목록을 가져오지 못했습니다: ${code}`, code)
   }

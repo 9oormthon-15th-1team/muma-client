@@ -1,0 +1,92 @@
+name: Build
+# main은 운영 값으로, develop은 개발 값으로 확장을 빌드한다. 값은 GitHub Environment의 변수로 관리한다.
+# 확장에 그대로 들어가 공개되는 값이라 Secret이 아닌 변수로 둔다.
+on:
+  push:
+    branches: [main, develop]
+
+concurrency:
+  group: build-${{ github.ref }}
+  # main은 스토어에 올리는 도중에 끊기지 않게 한다.
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+    env:
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+      VITE_AMPLITUDE_API_KEY: ${{ vars.VITE_AMPLITUDE_API_KEY }}
+      BUILD_MODE: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+    steps:
+      # 키가 없어도 빌드는 성공하고 통계만 빠지므로 먼저 확인한다.
+      - name: 환경 변수 확인
+        run: |
+          : "${VITE_API_BASE_URL:?$BUILD_MODE 환경에 VITE_API_BASE_URL이 없습니다}"
+          : "${VITE_AMPLITUDE_API_KEY:?$BUILD_MODE 환경에 VITE_AMPLITUDE_API_KEY가 없습니다}"
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # main은 이어서 심사까지 신청하므로 테스트가 통과해야 한다.
+      - if: github.ref_name == 'main'
+        run: pnpm test
+      - run: pnpm build --mode "$BUILD_MODE"
+      # 내려받은 production 파일은 그대로 Chrome 웹 스토어에 올릴 수 있다.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muma-client-${{ github.ref_name == 'main' && 'production' || 'development' }}
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+  # package.json의 버전을 올려 main에 병합하면 심사를 신청한다. 통과하면 바로 공개된다. 버전이 그대로면 건너뛴다.
+  publish:
+    needs: build
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      # 키 파일 없이 Google Cloud에 로그인하는 데 쓴다.
+      id-token: write
+    env:
+      CWS_EXTENSION_ID: lblmmllonhfbpejecbmfkbpbffjmdgod
+      CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+    steps:
+      - name: 환경 변수 확인
+        run: |
+          : "${CWS_PUBLISHER_ID:?production 환경에 CWS_PUBLISHER_ID가 없습니다}"
+          : "${GCP_WORKLOAD_IDENTITY_PROVIDER:?production 환경에 GCP_WORKLOAD_IDENTITY_PROVIDER가 없습니다}"
+          : "${GCP_SERVICE_ACCOUNT:?production 환경에 GCP_SERVICE_ACCOUNT가 없습니다}"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          name: muma-client-production
+          path: dist
+      - run: cd dist && zip -qr ../muma-client.zip .
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+      - run: node scripts/webstore.mjs muma-client.zip dist/manifest.json
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}

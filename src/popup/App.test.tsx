@@ -482,6 +482,58 @@ describe('다시 가져오기', () => {
  })
 })
 
+describe('YouTube 연결이 빠진 로그인', () => {
+ const open = async (youtubeConnected: boolean, answer: object = { ok: true }, saved: object = {}) => {
+  const sendMessage = vi.fn(async ({ type }: { type: string }) => type === 'MUMA_GOOGLE_AUTH' ? answer : { importing: false })
+  vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => saved), remove: vi.fn(async () => undefined) } } })
+  vi.mocked(api).mockResolvedValue({ id: 'user', youtubeConnected } as never)
+  await act(async () => { root.render(<App />) })
+  return sendMessage
+ }
+
+ it('가져오기 대신 YouTube 연결을 먼저 보여 준다', async () => {
+  await open(false)
+  expect(button('YouTube 연결하기')).toBeDefined()
+  expect(element.textContent).toContain('YouTube 계정 관리 항목을 체크해 주세요')
+  expect(button('멜론에서 가져오기')).toBeUndefined()
+  expect(button('지니에서 가져오기')).toBeUndefined()
+  // 연결하지 않아도 내역과 계정은 볼 수 있다.
+  expect(button('최근 내역')).toBeDefined()
+  expect(button('계정 관리')).toBeDefined()
+ })
+
+ it('로그인 직후에는 화면과 같은 내용의 알림을 겹쳐 띄우지 않고, 다른 이유는 알린다', async () => {
+  await open(false, undefined, { muma_notice_v2: 'YOUTUBE_PERMISSION_REQUIRED' })
+  expect(button('YouTube 연결하기')).toBeDefined()
+  expect(element.querySelector('[role="alert"]')).toBeNull()
+  await act(async () => root.unmount())
+  root = createRoot(element)
+  await open(false, undefined, { muma_notice_v2: 'YOUTUBE_CONNECT_FAILED' })
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube를 확인하지 못했어요')
+ })
+
+ it('연결하면 가져오기 버튼을 보여 준다', async () => {
+  const sendMessage = await open(false)
+  await click('YouTube 연결하기')
+  expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: undefined })
+  expect(button('YouTube 연결하기')).toBeUndefined()
+  expect(button('멜론에서 가져오기')).toBeDefined()
+ })
+
+ it('다시 연결하지 못하면 이유를 알리고 연결 화면에 머문다', async () => {
+  await open(false, { ok: false, error: 'YOUTUBE_PERMISSION_REQUIRED' })
+  await click('YouTube 연결하기')
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube 권한이 빠졌어요')
+  expect(button('YouTube 연결하기')).toBeDefined()
+ })
+
+ it('이미 연결했으면 바로 가져올 수 있다', async () => {
+  await open(true)
+  expect(button('YouTube 연결하기')).toBeUndefined()
+  expect(button('멜론에서 가져오기')).toBeDefined()
+ })
+})
+
 describe('Google 로그인', () => {
  it('로그인 실패 안내를 로그인 화면에서 표시하고 다음 성공 때 다시 띄우지 않는다', async () => {
   const failure = 'Google 연결에 실패했습니다. 다시 연결해 주세요.'
@@ -606,6 +658,47 @@ describe('계정 관리', () => {
   const calls = vi.mocked(api).mock.calls.map(([path]) => path)
   expect(calls.indexOf('/transfers/move/cancel')).toBeGreaterThan(-1)
   expect(calls.indexOf('/transfers/move/cancel')).toBeLessThan(calls.lastIndexOf('/me'))
+ })
+})
+
+describe('결과를 본 통계', () => {
+ const result = (status: string, state: string) => ({ id: 'job', kind: 'TRANSFER', status, data: { targets: [], items: [
+  { source: { playlistId: '1', position: 1, songId: '1', title: '첫 곡', artists: '가수' }, state },
+ ] } })
+ const request = vi.fn(async (_url: string, _init: { body: string }) => new Response('{}'))
+ const results = () => request.mock.calls.map(([, init]) => JSON.parse(init.body).events[0]).filter((e) => e.event_type === 'transfer_result_viewed')
+ const open = async (job: object) => {
+  vi.mocked(api).mockImplementation(async (path) => (path === '/me' ? { id: 'user' } : job) as never)
+  await act(async () => { root.render(<App />) })
+ }
+ const reopen = async (job: object) => {
+  await act(async () => root.unmount())
+  root = createRoot(element)
+  await open(job)
+ }
+ beforeEach(() => {
+  const saved: Record<string, unknown> = { muma_active_v2: { id: 'job', kind: 'TRANSFER' }, muma_analytics_v1: { deviceId: 'device' } }
+  request.mockClear()
+  vi.stubEnv('VITE_AMPLITUDE_API_KEY', 'test-key')
+  vi.stubGlobal('fetch', request)
+  vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '1.2.3' }), sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: {
+   get: vi.fn(async () => ({ ...saved })), set: vi.fn(async (value: object) => { Object.assign(saved, value) }), remove: vi.fn(async () => undefined),
+  } } })
+ })
+ afterEach(() => vi.unstubAllEnvs())
+
+ it('팝업을 다시 열어도 같은 결과는 한 번만 남긴다', async () => {
+  await open(result('COMPLETED', 'ADDED'))
+  await reopen(result('COMPLETED', 'ADDED'))
+  expect(results()).toHaveLength(1)
+  expect(results()[0].event_properties).toEqual({ status: 'COMPLETED', added: 1, failed: 0 })
+ })
+ it('중단한 이전은 들어간 곡을 확인한 뒤에 남긴다', async () => {
+  await open(result('CANCELLED', 'INTENT'))
+  expect(results()).toHaveLength(0)
+  await reopen(result('CANCELLED', 'ADDED'))
+  expect(results()).toHaveLength(1)
+  expect(results()[0].event_properties).toMatchObject({ status: 'CANCELLED', added: 1 })
  })
 })
 

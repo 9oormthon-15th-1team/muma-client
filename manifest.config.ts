@@ -23,8 +23,8 @@ export default defineManifest((env) => {
 
   return {
     manifest_version: 3,
-    // Chrome Web Store 업로드용 빌드에는 key를 포함할 수 없다.
-    ...(env.command === 'serve' ? { key: DEVELOPMENT_EXTENSION_KEY } : {}),
+    // 개발용 확장 ID를 고정한다. Chrome Web Store 업로드용 빌드에는 key를 포함할 수 없다.
+    ...(env.command === 'serve' || env.mode === 'development' ? { key: DEVELOPMENT_EXTENSION_KEY } : {}),
     name: 'muma',
     version: pkg.version,
     description: pkg.description,

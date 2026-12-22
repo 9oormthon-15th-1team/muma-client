@@ -44,7 +44,18 @@ feat/<작업 이름> → develop → main
 2. `develop`을 대상으로 PR을 만들고 CI가 통과하면 병합한다. `develop`과 `main`에 직접 푸시하지 않는다.
 3. 출시할 변경이 모이면 `develop` → `main` PR을 만든다. `main` 병합은 사용자가 요청할 때만 한다.
 
-**확장은 `main`에 병합해도 자동 배포되지 않는다.** `package.json`의 `version`을 올리고 `VITE_API_BASE_URL=https://api.muma.page VITE_AMPLITUDE_API_KEY=<운영 프로젝트 키> pnpm zip`으로 만든 `muma-client.zip`을 Chrome 웹 스토어에 직접 올려 심사를 받는다. 반면 `muma-backend`와 `muma-web`은 `main`에 병합하면 운영에 자동 배포된다.
+**`package.json`의 `version`을 올려 `main`에 병합하면 Chrome 웹 스토어 심사가 신청되고, 통과하면 바로 공개된다.** 버전이 그대로면 신청하지 않는다. 설정과 실패했을 때 할 일은 [docs/webstore-release.md](docs/webstore-release.md)에 있다. `muma-backend`와 `muma-web`은 `main`에 병합하면 운영에 바로 배포된다.
+
+### 브랜치별 빌드
+
+`.github/workflows/build.yml`이 푸시마다 확장을 빌드해 Actions에 올린다. 값은 GitHub Environment의 변수로 관리한다.
+
+| 브랜치 | Environment | API | Amplitude | 확장 ID |
+|---|---|---|---|---|
+| `main` | `production` | `https://api.muma.page` | `muma-prod` | 스토어 ID |
+| `develop` | `development` | `http://localhost:8080` | `muma-dev` | 개발용 ID |
+
+개발용 빌드는 로컬 `muma-backend`에 연결한다. 직접 만들 때는 `.env`에 개발 값을 넣고 `pnpm build --mode development`를 실행한다.
 
 ## 커밋 컨벤션 (Conventional Commits)
 

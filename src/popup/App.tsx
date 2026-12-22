@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, ApiError, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type Job, type JobSummary } from '../service/client'
+import { api, ApiError, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type AfterConnect, type Job, type JobSummary } from '../service/client'
 import { fetchJob, fetchSummaries, refreshJob } from '../service/jobs'
 import { needsSongs, pendingPlaylistKey, songKeys, songSelectionKey, withSongs, withSongSelection, type LoadedSongs } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
@@ -14,7 +14,7 @@ import { HistoryScreen } from './screens/HistoryScreen'
 import { AccountScreen } from './screens/AccountScreen'
 import { ConsentScreen } from './screens/ConsentScreen'
 import { hasConsented, recordConsent } from '../lib/policy'
-import { enableAnalytics, track } from '../lib/analytics'
+import { enableAnalytics, track, trackOnce } from '../lib/analytics'
 
 const FAST_POLL_MS = 500
 const POLL_MS = 2000
@@ -86,6 +86,8 @@ export function App() {
   // 이용약관과 개인정보처리방침에 동의했는지. 확인하기 전에는 undefined다
   const [consented, setConsented] = useState<boolean>()
   const [signed, setSigned] = useState(false)
+  // 로그인했지만 YouTube를 연결하지 않아 옮길 수 없는 상태
+  const [youtubeMissing, setYoutubeMissing] = useState(false)
   // 서버에 닿지 못해 로그인했는지 확인하지 못한 상태
   const [unreachable, setUnreachable] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -130,7 +132,8 @@ export function App() {
       setError(messages[notice] ?? notice)
     }
     try {
-      await api('/me')
+      const { youtubeConnected } = await api<{ youtubeConnected: boolean }>('/me')
+      setYoutubeMissing(youtubeConnected === false)
     } catch (e) {
       // 서버가 로그인을 거절했을 때만 로그인 화면을 보여 준다. 닿지 못한 것이면 로그인은 그대로일 수 있다.
       setUnreachable(!(e instanceof ApiError && e.status === 401))
@@ -150,6 +153,10 @@ export function App() {
     if (pending) {
       setJob(pending)
       return
+    }
+    // 이어서 볼 것이 없으면 첫 화면이 같은 안내를 하므로, 제목을 가리는 알림은 지운다.
+    if (!saved.muma_active_v2 && !saved.muma_draft_v2) {
+      setError((previous) => (previous === messages.YOUTUBE_PERMISSION_REQUIRED ? '' : previous))
     }
     if (saved.muma_active_v2) {
       try {
@@ -238,14 +245,16 @@ export function App() {
     return () => { current = false; clearTimeout(timer) }
   }, [job?.id, job?.status, moving, !!job && isSettling(job)])
 
-  // 끝난 작업의 결과를 본 시점을 남긴다. 팝업을 닫고 다시 열면 또 남으므로 정확한 완료 수는 서버 지표로 센다.
+  // 끝난 작업의 결과를 처음 본 시점을 남긴다. 결과를 보지 않으면 남지 않으므로 정확한 완료 수는 서버 지표로 센다.
+  // 중단한 직후에는 들어간 곡 수가 바뀔 수 있어 확인이 끝난 뒤에 남긴다.
+  const settling = !!job && isSettling(job)
   useEffect(() => {
-    if (!job || isRunning(job) || moving) return
-    const { kind, status, data: { items } } = job
+    if (!job || isRunning(job) || moving || settling) return
+    const { id, kind, status, data: { items } } = job
     const count = (...states: string[]) => items.filter((i) => states.includes(i.state)).length
-    if (kind === 'MATCH') void track('review_viewed', { status, tracks: items.length, found: items.filter((i) => i.videoId).length })
-    else void track('transfer_result_viewed', { status, added: count('ADDED'), failed: count('FAILED', 'UNCONFIRMED') })
-  }, [job?.id, job?.status, moving])
+    if (kind === 'MATCH') void trackOnce(`${id}:${status}`, 'review_viewed', { status, tracks: items.length, found: items.filter((i) => i.videoId).length })
+    else void trackOnce(`${id}:${status}`, 'transfer_result_viewed', { status, added: count('ADDED'), failed: count('FAILED', 'UNCONFIRMED') })
+  }, [job?.id, job?.status, moving, settling])
 
   // 확인 화면을 다시 열어도 사용자가 바꾼 선택이 남도록 저장해 둔다.
   useEffect(() => {
@@ -346,13 +355,19 @@ export function App() {
     await chrome.storage.local.remove(['muma_draft_v2', 'muma_songs_v2'])
   }
 
+  const connectYoutube = async (next?: AfterConnect) => {
+    const started = await google('youtube', next)
+    setYoutubeMissing(false)
+    return started
+  }
+
   const transfer = async () => {
     const selections = job!.data.items.map((i) => {
       const key = itemKey(i.source)
       const videoId = choices[key] ?? defaultChoice(i)
       return { key, videoId: videoId || null, skip: !videoId, reviewed: reviewed.includes(key) }
     })
-    setJob(await google('youtube', { type: 'transfer', body: { matchId: job!.id, selections } }))
+    setJob(await connectYoutube({ type: 'transfer', body: { matchId: job!.id, selections } }))
   }
 
   const update = async (action: 'cancel' | 'resume') => {
@@ -361,7 +376,7 @@ export function App() {
       setJob(await api<Job>(`/transfers/${jobId}/cancel`, 'POST'))
       return
     }
-    const next = await google('youtube', { type: 'action', jobId, action })
+    const next = await connectYoutube({ type: 'action', jobId, action })
     if (!next) throw new Error('이전 작업의 응답을 받지 못했어요. 다시 시도해 주세요.')
     setJob(next)
   }
@@ -528,7 +543,8 @@ export function App() {
           onDisconnect={() => void run(async () => {
             if (!await confirmInterrupt('YouTube 연결을 해제하면')) return
             await api('/auth/google/disconnect', 'POST')
-            setError('YouTube 연결을 해제했어요. 다음에 옮길 때 다시 연결할 수 있어요.')
+            setYoutubeMissing(true)
+            setError('YouTube 연결을 해제했어요. 첫 화면에서 다시 연결할 수 있어요.')
           })}
           onLogout={() => void run(async () => {
             if (!await confirmInterrupt('로그아웃하면')) return
@@ -553,6 +569,7 @@ export function App() {
       <HomeScreen
         busy={busy}
         onResume={job || extracted ? () => setView('flow') : undefined}
+        onConnect={youtubeMissing ? () => void run(async () => { await connectYoutube() }) : undefined}
         onExtract={(platform) => void run(() => extract(platform))}
         onHistory={() => void run(openHistory)}
         onAccount={() => setView('account')}
