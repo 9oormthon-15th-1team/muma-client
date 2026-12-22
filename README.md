@@ -70,7 +70,9 @@ React 18, TypeScript, Vite 6, [CRXJS](https://crxjs.dev), Tailwind CSS 4, Vitest
 
 `feat/<작업 이름>` → `develop` → `main` 순서로 병합합니다. `develop`에서 브랜치를 만들고 `develop`으로 PR을 보내 주세요. PR마다 타입 검사, 테스트, 빌드가 실행됩니다. 커밋 형식과 작업 규칙은 [AGENTS.md](AGENTS.md)에 있습니다.
 
-확장은 `main`에 병합해도 자동으로 배포되지 않습니다. 새 버전은 다음 순서로 출시합니다.
+`package.json`의 `version`을 올려 `main`에 병합하면 Chrome 웹 스토어 심사가 자동으로 신청되고, 통과하면 바로 공개됩니다. 설정은 [docs/webstore-release.md](docs/webstore-release.md)에 있습니다.
+
+자동 신청을 쓸 수 없을 때는 다음 순서로 직접 올립니다.
 
 1. `package.json`의 `version`을 올립니다.
 2. `VITE_API_BASE_URL=https://api.muma.page VITE_AMPLITUDE_API_KEY=<운영 프로젝트 키> pnpm zip`을 실행합니다. 키를 빼면 통계를 보내지 않는 빌드가 됩니다.
