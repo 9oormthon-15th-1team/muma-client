@@ -482,6 +482,58 @@ describe('다시 가져오기', () => {
  })
 })
 
+describe('YouTube 연결이 빠진 로그인', () => {
+ const open = async (youtubeConnected: boolean, answer: object = { ok: true }, saved: object = {}) => {
+  const sendMessage = vi.fn(async ({ type }: { type: string }) => type === 'MUMA_GOOGLE_AUTH' ? answer : { importing: false })
+  vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => saved), remove: vi.fn(async () => undefined) } } })
+  vi.mocked(api).mockResolvedValue({ id: 'user', youtubeConnected } as never)
+  await act(async () => { root.render(<App />) })
+  return sendMessage
+ }
+
+ it('가져오기 대신 YouTube 연결을 먼저 보여 준다', async () => {
+  await open(false)
+  expect(button('YouTube 연결하기')).toBeDefined()
+  expect(element.textContent).toContain('YouTube 계정 관리 항목을 체크해 주세요')
+  expect(button('멜론에서 가져오기')).toBeUndefined()
+  expect(button('지니에서 가져오기')).toBeUndefined()
+  // 연결하지 않아도 내역과 계정은 볼 수 있다.
+  expect(button('최근 내역')).toBeDefined()
+  expect(button('계정 관리')).toBeDefined()
+ })
+
+ it('로그인 직후에는 화면과 같은 내용의 알림을 겹쳐 띄우지 않고, 다른 이유는 알린다', async () => {
+  await open(false, undefined, { muma_notice_v2: 'YOUTUBE_PERMISSION_REQUIRED' })
+  expect(button('YouTube 연결하기')).toBeDefined()
+  expect(element.querySelector('[role="alert"]')).toBeNull()
+  await act(async () => root.unmount())
+  root = createRoot(element)
+  await open(false, undefined, { muma_notice_v2: 'YOUTUBE_CONNECT_FAILED' })
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube를 확인하지 못했어요')
+ })
+
+ it('연결하면 가져오기 버튼을 보여 준다', async () => {
+  const sendMessage = await open(false)
+  await click('YouTube 연결하기')
+  expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: undefined })
+  expect(button('YouTube 연결하기')).toBeUndefined()
+  expect(button('멜론에서 가져오기')).toBeDefined()
+ })
+
+ it('다시 연결하지 못하면 이유를 알리고 연결 화면에 머문다', async () => {
+  await open(false, { ok: false, error: 'YOUTUBE_PERMISSION_REQUIRED' })
+  await click('YouTube 연결하기')
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube 권한이 빠졌어요')
+  expect(button('YouTube 연결하기')).toBeDefined()
+ })
+
+ it('이미 연결했으면 바로 가져올 수 있다', async () => {
+  await open(true)
+  expect(button('YouTube 연결하기')).toBeUndefined()
+  expect(button('멜론에서 가져오기')).toBeDefined()
+ })
+})
+
 describe('Google 로그인', () => {
  it('로그인 실패 안내를 로그인 화면에서 표시하고 다음 성공 때 다시 띄우지 않는다', async () => {
   const failure = 'Google 연결에 실패했습니다. 다시 연결해 주세요.'

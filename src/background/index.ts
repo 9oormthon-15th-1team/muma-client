@@ -50,7 +50,7 @@ async function authorize(purpose: 'login' | 'youtube'): Promise<string | null> {
 async function connectGoogle(purpose: 'login' | 'youtube'): Promise<string | null> {
   try {
     const missing = await authorize(purpose)
-    void track('google_connected', { purpose, youtube: !missing })
+    void track('google_connected', { purpose, youtube: !missing, ...(missing ? { code: errorCode(new Error(missing)) } : {}) })
     return missing
   } catch (e) {
     void track('google_connect_failed', { purpose, code: errorCode(e) })
