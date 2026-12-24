@@ -252,12 +252,12 @@ describe('바뀐 곡만 받기', () => {
   expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(['/me', '/matches/job', '/matches/job?since=1', '/matches/job?since=2'])
   expect(element.textContent).toContain('곡 1')
   expect(element.textContent).toContain('곡 2')
-  // 표지는 그 곡에만 보이고, 화면 기록에는 담기지 않는다.
+  // 표지는 그 곡에만 보이고, 화면 기록에도 담긴다.
   const covers = () => [...element.querySelectorAll<HTMLImageElement>('[aria-label="찾은 곡"] img')]
   const fail = () => act(async () => { covers()[0].dispatchEvent(new Event('error')) })
   const placeholders = () => element.querySelectorAll('[aria-label="찾은 곡"] li [aria-hidden] svg').length
   expect(covers().map((image) => image.src)).toEqual([expect.stringMatching(new RegExp(`/api/v1/thumbnails/${thumbnail}$`))])
-  expect(covers()[0].classList.contains('amp-block')).toBe(true)
+  expect(covers()[0].closest('.amp-block, [data-amp-block]')).toBeNull()
   expect(placeholders()).toBe(1)
   // 원본 서비스의 표지를 받지 못하면 찾은 곡의 표지를, 그것도 받지 못하면 기본 그림을 보여 준다.
   await fail()
@@ -715,7 +715,7 @@ describe('이용약관과 개인정보처리방침 동의', () => {
   await act(async () => { root.render(<App />) })
   expect(element.textContent).toContain('시작하기 전에 확인해 주세요')
   // 수집 내용은 처리방침 링크만이 아니라 이 화면에서 알리고, 동의하기 전에는 켜지 않는다.
-  expect(element.textContent).toContain('화면 기록을 Amplitude에 보내요')
+  expect(element.textContent).toContain('앨범 표지가 보이는 화면 기록을 Amplitude에 보내요')
   expect(local.set).not.toHaveBeenCalled()
   expect([...element.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(expect.arrayContaining([
    'https://muma.page/privacy', 'https://muma.page/terms', 'https://www.youtube.com/t/terms', 'https://policies.google.com/privacy',

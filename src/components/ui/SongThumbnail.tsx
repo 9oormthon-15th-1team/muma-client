@@ -23,8 +23,7 @@ export function SongThumbnail({ item }: { item: Item }) {
       alt=""
       loading="lazy"
       onError={() => setFailed((previous) => [...previous, id])}
-      // amp-block은 화면 기록에서 이 그림을 뺀다. 표지만 봐도 어떤 곡인지 알 수 있다.
-      className={`amp-block ${BOX} object-cover`}
+      className={`${BOX} object-cover`}
     />
   )
 }
