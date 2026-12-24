@@ -28,7 +28,7 @@ export function ConsentScreen({ busy, onAgree }: ConsentScreenProps) {
         <p className="m-0">Google 계정 정보는 <DocumentLink href={GOOGLE_PRIVACY_URL}>Google 개인정보처리방침</DocumentLink>에 따라 처리돼요.</p>
         <p className="m-0">어떤 정보를 저장하고 어떻게 지우는지는 <DocumentLink href={PRIVACY_URL}>개인정보처리방침</DocumentLink>에서 볼 수 있어요.</p>
         {/* Chrome 웹 스토어 정책상 수집 내용은 처리방침 링크와 별도로 이 화면에서 바로 알려야 한다. */}
-        <p className="m-0">서비스 개선을 위해 이용 기록과 글자를 가린 화면 기록을 Amplitude에 보내요.</p>
+        <p className="m-0">서비스 개선을 위해 이용 기록과 앨범 표지가 보이는 화면 기록을 Amplitude에 보내요.</p>
       </div>
 
       <button
