@@ -653,14 +653,25 @@ describe('이전을 중단했을 때', () => {
 
 describe('계정 관리', () => {
  const ask = vi.fn()
+ const clear = vi.fn(async () => undefined)
+ const remove = vi.fn<(keys: string | string[]) => Promise<void>>(async () => undefined)
  const open = async (status: string) => {
   ask.mockReset()
+  clear.mockClear()
+  remove.mockClear()
   vi.stubGlobal('confirm', ask)
-  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({})), clear: vi.fn(async () => undefined) } } })
+  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({})), clear, remove } } })
   vi.mocked(api).mockReset().mockImplementation(async (path, method = 'GET') => (path === '/transfers?summary=true' && method === 'GET' ? [{ id: 'move', status }] : { id: 'user' }) as never)
   await act(async () => { root.render(<App />) })
   await click('계정 관리')
  }
+ it('로그아웃 시 약관 동의 키를 지우지 않고 세션과 작업 키만 지운다', async () => {
+  await open('COMPLETED')
+  await click('로그아웃')
+  expect(clear).not.toHaveBeenCalled()
+  expect(remove).toHaveBeenCalledWith(expect.arrayContaining(['muma_session_v2', 'muma_active_v2', 'muma_viewed_v1']))
+  expect(remove.mock.calls[0][0]).not.toContain('muma_consent_v1')
+ })
  it('YouTube 연결을 해제하면 결과를 알린다', async () => {
   await open('COMPLETED')
   await click('YouTube 연결 해제')

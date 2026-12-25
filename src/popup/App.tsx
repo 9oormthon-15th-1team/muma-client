@@ -78,6 +78,19 @@ const errorText = (e: unknown) => {
 /** 중단했지만 이미 보낸 곡이 들어갔는지 서버가 아직 확인하는 중인지 */
 const isSettling = (job: Job) => job.status === 'CANCELLED' && job.data.items.some((i) => i.state === 'INTENT')
 
+// 로그아웃·탈퇴 시 지울 세션/작업 키. 약관 동의(muma_consent_v1)와 분석 설정(muma_analytics_v1)은 남겨 둔다.
+const SESSION_STORAGE_KEYS = [
+  'muma_session_v2',
+  'muma_active_v2',
+  'muma_draft_v2',
+  'muma_songs_v2',
+  'muma_move_v2',
+  'muma_pending_v2',
+  'muma_choices_v2',
+  'muma_notice_v2',
+  'muma_viewed_v1',
+]
+
 const quoteTitles = (playlists: Playlist[]) =>
   playlists.slice(0, 3).map((p) => `'${p.title}'`).join(', ') + (playlists.length > 3 ? ` 외 ${playlists.length - 3}개` : '')
 
@@ -396,7 +409,7 @@ export function App() {
   }
 
   const signOut = async () => {
-    await chrome.storage.local.clear()
+    await chrome.storage.local.remove(SESSION_STORAGE_KEYS)
     setSigned(false)
     setJob(undefined)
     setExtracted(undefined)
