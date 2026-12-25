@@ -29,6 +29,19 @@ it('renders actual additions rather than the number selected', async () => {
  expect(element.textContent).toContain('일부 실패')
 })
 
+it('이전 결과에서 서비스되지 않아 빠진 곡의 까닭을 알린다', async () => {
+ vi.mocked(api).mockImplementation(async path => {
+  if (path === '/me') return { id: 'user' } as never
+  const source = { playlistId: '1', playlistTitle: '목록', artists: '가수', album: '' }
+  return { id: 'job', kind: 'TRANSFER', status: 'COMPLETED', data: { targets: [], items: [
+   { source: { ...source, position: 1, songId: '1', title: '막힌 곡' }, state: 'SKIPPED', error: 'UNAVAILABLE' },
+   { source: { ...source, position: 2, songId: '2', title: '못 찾은 곡' }, state: 'SKIPPED' },
+  ] } } as never
+ })
+ await act(async () => { root.render(<App />) })
+ expect(element.textContent!.match(/YouTube Music에서 서비스되지 않는 곡입니다/g)).toHaveLength(1)
+})
+
 const button = (text: string) => [...element.querySelectorAll('button')].find(b => b.textContent?.includes(text))!
 const click = (text: string) => act(async () => button(text).click())
 const label = (text: string) => element.querySelector<HTMLButtonElement>(`[aria-label="${text}"]`)!
@@ -89,6 +102,24 @@ describe('검색이 끝난 작업', () => {
    // 서버가 추천하지 않은 곡은 엉뚱한 첫 후보를 옮기지 않고 건너뛴다.
    { key: '1:4:4', videoId: null, skip: true, reviewed: false },
   ] } } })
+ })
+ it('옮길 서비스에 없는 곡은 흐리게 보여 주고 까닭을 알린다', async () => {
+  job.data.items.push({ source: source(5, '막힌 곡'), state: 'UNAVAILABLE', candidates: [] })
+  try {
+   await open({})
+   await click('확인 필요')
+   const row = (title: string) => [...element.querySelectorAll('li')].find((li) => li.textContent?.includes(title))!
+   expect(row('막힌 곡').textContent).toContain('YouTube Music에서 서비스되지 않는 곡입니다')
+   expect(row('막힌 곡').querySelector('.opacity-40')).not.toBeNull()
+   expect(row('없는 곡').textContent).toContain('검색 결과 없음')
+   expect(row('없는 곡').querySelector('.opacity-40')).toBeNull()
+   // 고를 후보가 없으므로 이전할 때 건너뛴다.
+   await click('YouTube Music으로 옮기기')
+   const sent = sendMessage.mock.lastCall![0] as unknown as { next: { body: { selections: unknown[] } } }
+   expect(sent.next.body.selections[4]).toEqual({ key: '1:5:5', videoId: null, skip: true, reviewed: false })
+  } finally {
+   job.data.items.pop()
+  }
  })
  it('여러 목록에 있는 같은 곡은 한 번만 확인하고 모든 목록에 적용한다', async () => {
   const review = job.data.items[1]
@@ -252,12 +283,12 @@ describe('바뀐 곡만 받기', () => {
   expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(['/me', '/matches/job', '/matches/job?since=1', '/matches/job?since=2'])
   expect(element.textContent).toContain('곡 1')
   expect(element.textContent).toContain('곡 2')
-  // 표지는 그 곡에만 보이고, 화면 기록에는 담기지 않는다.
+  // 표지는 그 곡에만 보이고, 화면 기록에도 담긴다.
   const covers = () => [...element.querySelectorAll<HTMLImageElement>('[aria-label="찾은 곡"] img')]
   const fail = () => act(async () => { covers()[0].dispatchEvent(new Event('error')) })
   const placeholders = () => element.querySelectorAll('[aria-label="찾은 곡"] li [aria-hidden] svg').length
   expect(covers().map((image) => image.src)).toEqual([expect.stringMatching(new RegExp(`/api/v1/thumbnails/${thumbnail}$`))])
-  expect(covers()[0].classList.contains('amp-block')).toBe(true)
+  expect(covers()[0].closest('.amp-block, [data-amp-block]')).toBeNull()
   expect(placeholders()).toBe(1)
   // 원본 서비스의 표지를 받지 못하면 찾은 곡의 표지를, 그것도 받지 못하면 기본 그림을 보여 준다.
   await fail()
@@ -715,7 +746,7 @@ describe('이용약관과 개인정보처리방침 동의', () => {
   await act(async () => { root.render(<App />) })
   expect(element.textContent).toContain('시작하기 전에 확인해 주세요')
   // 수집 내용은 처리방침 링크만이 아니라 이 화면에서 알리고, 동의하기 전에는 켜지 않는다.
-  expect(element.textContent).toContain('화면 기록을 Amplitude에 보내요')
+  expect(element.textContent).toContain('앨범 표지가 보이는 화면 기록을 Amplitude에 보내요')
   expect(local.set).not.toHaveBeenCalled()
   expect([...element.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(expect.arrayContaining([
    'https://muma.page/privacy', 'https://muma.page/terms', 'https://www.youtube.com/t/terms', 'https://policies.google.com/privacy',
