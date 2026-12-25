@@ -1,50 +1,29 @@
 import { act } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
+import { type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
-import { api, ApiError, createJob } from '../service/client'
-import { hasConsented, recordConsent } from '../lib/policy'
+import { api, createJob } from '../service/client'
+import { mountPopupContainer, onChanged, type MountedApp } from './testHelpers'
+
 vi.mock('../service/client', async original => ({ ...await original<typeof import('../service/client')>(), api: vi.fn(), createJob: vi.fn(), recoverPending: vi.fn(async () => undefined) }))
 // 동의 화면은 따로 확인하고, 다른 시험은 이미 동의한 사용자로 본다.
 vi.mock('../lib/policy', async original => ({ ...await original<typeof import('../lib/policy')>(), hasConsented: vi.fn(async () => true), recordConsent: vi.fn(async () => undefined) }))
-const onChanged = { addListener: vi.fn(), removeListener: vi.fn() }
+
 let root: Root
 let element: HTMLDivElement
+let mounted: MountedApp
+const button = (text: string) => mounted.button(text)
+const click = (text: string) => mounted.click(text)
+const label = (text: string) => mounted.label(text)
+
 beforeEach(() => {
- vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
- vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({ muma_active_v2: { id: 'job', kind: 'TRANSFER' } })) } } })
- element = document.createElement('div'); document.body.append(element); root = createRoot(element)
+  mounted = mountPopupContainer()
+  root = mounted.root
+  element = mounted.element
 })
-afterEach(async () => { await act(async () => root.unmount()); element.remove(); vi.unstubAllGlobals() })
-it('renders actual additions rather than the number selected', async () => {
- vi.mocked(api).mockImplementation(async path => {
-  if (path === '/me') return { id: 'user' } as never
-  return { id: 'job', kind: 'TRANSFER', status: 'PARTIAL', data: {
-   items: [ { source: { playlistId: '1', position: 1, melonSongId: '1', title: '첫 곡', artists: '가수' }, state: 'ADDED' }, { source: { playlistId: '1', position: 2, melonSongId: '2', title: '다음 곡', artists: '가수' }, state: 'FAILED' } ], targets: [],
-  } } as never
- })
- await act(async () => { root.render(<App />) })
- expect(element.textContent).toContain('실제 추가 1곡')
- expect(element.textContent).toContain('실패 1곡')
- expect(element.textContent).toContain('일부 실패')
+afterEach(async () => {
+  await mounted.cleanup()
 })
-
-it('이전 결과에서 서비스되지 않아 빠진 곡의 까닭을 알린다', async () => {
- vi.mocked(api).mockImplementation(async path => {
-  if (path === '/me') return { id: 'user' } as never
-  const source = { playlistId: '1', playlistTitle: '목록', artists: '가수', album: '' }
-  return { id: 'job', kind: 'TRANSFER', status: 'COMPLETED', data: { targets: [], items: [
-   { source: { ...source, position: 1, songId: '1', title: '막힌 곡' }, state: 'SKIPPED', error: 'UNAVAILABLE' },
-   { source: { ...source, position: 2, songId: '2', title: '못 찾은 곡' }, state: 'SKIPPED' },
-  ] } } as never
- })
- await act(async () => { root.render(<App />) })
- expect(element.textContent!.match(/YouTube Music에서 서비스되지 않는 곡입니다/g)).toHaveLength(1)
-})
-
-const button = (text: string) => [...element.querySelectorAll('button')].find(b => b.textContent?.includes(text))!
-const click = (text: string) => act(async () => button(text).click())
-const label = (text: string) => element.querySelector<HTMLButtonElement>(`[aria-label="${text}"]`)!
 
 describe('검색이 끝난 작업', () => {
  const source = (position: number, title: string) => ({ playlistId: '1', playlistTitle: '목록', position, songId: String(position), platform: 'MELON', title, artists: '가수', album: '' })
@@ -315,20 +294,6 @@ describe('바뀐 곡만 받기', () => {
  })
 })
 
-it('확인되지 않은 곡을 최종 결과에 표시하고 대조나 계속하기를 요구하지 않는다', async () => {
- const job = { id: 'job', kind: 'TRANSFER', status: 'PARTIAL', data: {
-  targets: [],
-  items: [{ source: { playlistId: '1', position: 1, songId: '1', title: '확인되지 않은 곡', artists: '가수' }, state: 'UNCONFIRMED' }],
- } }
- vi.mocked(api).mockImplementation(async path => (path === '/me' ? { id: 'user' } : job) as never)
- await act(async () => { root.render(<App />) })
-
- expect(element.textContent).toContain('추가 여부 미확인 1곡')
- expect(element.textContent).toContain('확인되지 않은 곡')
- expect(button('실제 목록과 대조하기')).toBeUndefined()
- expect(button('이전 계속하기')).toBeUndefined()
-})
-
 describe('곡 찾기 방식', () => {
  const song = { songId: '9', trackNo: 1, title: '새 곡', artist: '가수', album: '', albumId: '88', coverUrl: 'https://image.genie.co.kr/Y/IMAGE/IMG_ALBUM/a.JPG' }
  const extracted = { extractedAt: '', playlists: [{ seq: '7', title: '지니 목록', songCount: 1, songs: [song], platform: 'GENIE' }] }
@@ -513,99 +478,6 @@ describe('다시 가져오기', () => {
  })
 })
 
-describe('YouTube 연결이 빠진 로그인', () => {
- const open = async (youtubeConnected: boolean, answer: object = { ok: true }, saved: object = {}) => {
-  const sendMessage = vi.fn(async ({ type }: { type: string }) => type === 'MUMA_GOOGLE_AUTH' ? answer : { importing: false })
-  vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => saved), remove: vi.fn(async () => undefined) } } })
-  vi.mocked(api).mockResolvedValue({ id: 'user', youtubeConnected } as never)
-  await act(async () => { root.render(<App />) })
-  return sendMessage
- }
-
- it('가져오기 대신 YouTube 연결을 먼저 보여 준다', async () => {
-  await open(false)
-  expect(button('YouTube 연결하기')).toBeDefined()
-  expect(element.textContent).toContain('YouTube 계정 관리 항목을 체크해 주세요')
-  expect(button('멜론에서 가져오기')).toBeUndefined()
-  expect(button('지니에서 가져오기')).toBeUndefined()
-  // 연결하지 않아도 내역과 계정은 볼 수 있다.
-  expect(button('최근 내역')).toBeDefined()
-  expect(button('계정 관리')).toBeDefined()
- })
-
- it('로그인 직후에는 화면과 같은 내용의 알림을 겹쳐 띄우지 않고, 다른 이유는 알린다', async () => {
-  await open(false, undefined, { muma_notice_v2: 'YOUTUBE_PERMISSION_REQUIRED' })
-  expect(button('YouTube 연결하기')).toBeDefined()
-  expect(element.querySelector('[role="alert"]')).toBeNull()
-  await act(async () => root.unmount())
-  root = createRoot(element)
-  await open(false, undefined, { muma_notice_v2: 'YOUTUBE_CONNECT_FAILED' })
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube를 확인하지 못했어요')
- })
-
- it('연결하면 가져오기 버튼을 보여 준다', async () => {
-  const sendMessage = await open(false)
-  await click('YouTube 연결하기')
-  expect(sendMessage).toHaveBeenLastCalledWith({ type: 'MUMA_GOOGLE_AUTH', purpose: 'youtube', next: undefined })
-  expect(button('YouTube 연결하기')).toBeUndefined()
-  expect(button('멜론에서 가져오기')).toBeDefined()
- })
-
- it('다시 연결하지 못하면 이유를 알리고 연결 화면에 머문다', async () => {
-  await open(false, { ok: false, error: 'YOUTUBE_PERMISSION_REQUIRED' })
-  await click('YouTube 연결하기')
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube 권한이 빠졌어요')
-  expect(button('YouTube 연결하기')).toBeDefined()
- })
-
- it('이미 연결했으면 바로 가져올 수 있다', async () => {
-  await open(true)
-  expect(button('YouTube 연결하기')).toBeUndefined()
-  expect(button('멜론에서 가져오기')).toBeDefined()
- })
-})
-
-describe('Google 로그인', () => {
- it('로그인 실패 안내를 로그인 화면에서 표시하고 다음 성공 때 다시 띄우지 않는다', async () => {
-  const failure = 'Google 연결에 실패했습니다. 다시 연결해 주세요.'
-  const saved: { muma_notice_v2?: string } = { muma_notice_v2: failure }
-  const sendMessage = vi.fn(async ({ type }) => type === 'MUMA_GOOGLE_AUTH' ? { ok: true } : { importing: false })
-  const remove = vi.fn(async () => { delete saved.muma_notice_v2 })
-  vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => ({ ...saved })), remove } } })
-  vi.mocked(api).mockRejectedValueOnce(new ApiError(401, 'UNAUTHORIZED')).mockResolvedValue({ id: 'user' } as never)
-
-  await act(async () => { root.render(<App />) })
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain(failure)
-  expect(remove).toHaveBeenCalledWith('muma_notice_v2')
-
-  await click('Google로 시작하기')
-  expect(button('Google로 시작하기')).toBeUndefined()
-  expect(element.querySelector('[role="alert"]')).toBeNull()
- })
-
- it('로그인 버튼을 연달아 눌러도 Google 연결은 한 번만 요청한다', async () => {
-  const sendMessage = vi.fn(() => new Promise(() => {}))
-  vi.stubGlobal('chrome', { runtime: { sendMessage }, storage: { onChanged, local: { get: vi.fn(async () => ({})) } } })
-  vi.mocked(api).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED'))
-  await act(async () => { root.render(<App />) })
-  const start = button('Google로 시작하기')
-  await act(async () => { start.click(); start.click() })
-  expect(sendMessage).toHaveBeenCalledTimes(1)
- })
-})
-
-describe('서버에 닿지 못할 때', () => {
- it('로그인 화면 대신 다시 시도 화면을 보여 주고, 연결되면 홈으로 간다', async () => {
-  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({})) } } })
-  vi.mocked(api).mockReset().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ id: 'user' } as never)
-  await act(async () => { root.render(<App />) })
-  expect(element.textContent).toContain('서버에 연결하지 못했어요')
-  expect(button('Google로 시작하기')).toBeUndefined()
-  await click('다시 시도')
-  expect(element.textContent).toContain('내 플레이리스트를 옮겨볼까요?')
- })
-})
-
 describe('한 번에 옮길 수 있는 곡 수', () => {
  const open = async (...counts: number[]) => {
   const playlists = counts.map((count, list) => ({ seq: String(list + 1), title: `목록${list + 1}`, songCount: count, songs: Array.from({ length: count }, (_, i) => ({ songId: String(i + 1), trackNo: i + 1, title: '곡', artist: '가수', album: '' })) }))
@@ -632,141 +504,3 @@ describe('한 번에 옮길 수 있는 곡 수', () => {
  })
 })
 
-describe('이전을 중단했을 때', () => {
- it('이미 보낸 곡의 결과를 이어서 확인해 실제로 옮긴 곡 수를 보여 준다', async () => {
-  vi.useFakeTimers()
-  try {
-   const job = (state: string) => ({ id: 'job', kind: 'TRANSFER', status: 'CANCELLED', data: { targets: [], items: [{ source: { playlistId: '1', position: 1, songId: '1', title: '곡', artists: '가수' }, state }] } })
-   let latest = job('INTENT')
-   vi.mocked(api).mockReset().mockImplementation(async (path) => (path === '/me' ? { id: 'user' } : latest) as never)
-   await act(async () => { root.render(<App />) })
-   expect(element.textContent).toContain('추가 여부 미확인 1곡')
-   latest = job('ADDED')
-   await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-   expect(element.textContent).toContain('실제 추가 1곡')
-   const calls = vi.mocked(api).mock.calls.length
-   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
-   expect(api).toHaveBeenCalledTimes(calls)
-  } finally { vi.useRealTimers() }
- })
-})
-
-describe('계정 관리', () => {
- const ask = vi.fn()
- const clear = vi.fn(async () => undefined)
- const remove = vi.fn<(keys: string | string[]) => Promise<void>>(async () => undefined)
- const open = async (status: string) => {
-  ask.mockReset()
-  clear.mockClear()
-  remove.mockClear()
-  vi.stubGlobal('confirm', ask)
-  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: { get: vi.fn(async () => ({})), clear, remove } } })
-  vi.mocked(api).mockReset().mockImplementation(async (path, method = 'GET') => (path === '/transfers?summary=true' && method === 'GET' ? [{ id: 'move', status }] : { id: 'user' }) as never)
-  await act(async () => { root.render(<App />) })
-  await click('계정 관리')
- }
- it('로그아웃 시 약관 동의 키를 지우지 않고 세션과 작업 키만 지운다', async () => {
-  await open('COMPLETED')
-  await click('로그아웃')
-  expect(clear).not.toHaveBeenCalled()
-  expect(remove).toHaveBeenCalledWith(expect.arrayContaining(['muma_session_v2', 'muma_active_v2', 'muma_viewed_v1']))
-  expect(remove.mock.calls[0][0]).not.toContain('muma_consent_v1')
- })
- it('YouTube 연결을 해제하면 결과를 알린다', async () => {
-  await open('COMPLETED')
-  await click('YouTube 연결 해제')
-  expect(ask).not.toHaveBeenCalled()
-  expect(api).toHaveBeenCalledWith('/auth/google/disconnect', 'POST')
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain('YouTube 연결을 해제했어요')
- })
- it.each([
-  ['YouTube 연결 해제', '/auth/google/disconnect', 'POST'],
-  ['로그아웃', '/auth/logout', 'POST'],
-  ['계정과 내역 삭제', '/me', 'DELETE'],
- ])('이전 중에 %s를 누르면 경고하고, 취소하면 그대로 둔다', async (label, path, method) => {
-  await open('RUNNING')
-  ask.mockReturnValue(false)
-  await click(label)
-  expect(ask.mock.lastCall![0]).toContain('플레이리스트를 옮기는 중이에요')
-  expect(api).not.toHaveBeenCalledWith(path, method)
-  ask.mockReturnValue(true)
-  await click(label)
-  expect(api).toHaveBeenCalledWith(path, method)
- })
- it('이전 중에 계정을 삭제하면 이전부터 중단한다', async () => {
-  await open('RUNNING')
-  ask.mockReturnValue(true)
-  await click('계정과 내역 삭제')
-  const calls = vi.mocked(api).mock.calls.map(([path]) => path)
-  expect(calls.indexOf('/transfers/move/cancel')).toBeGreaterThan(-1)
-  expect(calls.indexOf('/transfers/move/cancel')).toBeLessThan(calls.lastIndexOf('/me'))
- })
-})
-
-describe('결과를 본 통계', () => {
- const result = (status: string, state: string) => ({ id: 'job', kind: 'TRANSFER', status, data: { targets: [], items: [
-  { source: { playlistId: '1', position: 1, songId: '1', title: '첫 곡', artists: '가수' }, state },
- ] } })
- const request = vi.fn(async (_url: string, _init: { body: string }) => new Response('{}'))
- const results = () => request.mock.calls.map(([, init]) => JSON.parse(init.body).events[0]).filter((e) => e.event_type === 'transfer_result_viewed')
- const open = async (job: object) => {
-  vi.mocked(api).mockImplementation(async (path) => (path === '/me' ? { id: 'user' } : job) as never)
-  await act(async () => { root.render(<App />) })
- }
- const reopen = async (job: object) => {
-  await act(async () => root.unmount())
-  root = createRoot(element)
-  await open(job)
- }
- beforeEach(() => {
-  const saved: Record<string, unknown> = { muma_active_v2: { id: 'job', kind: 'TRANSFER' }, muma_analytics_v1: { deviceId: 'device' } }
-  request.mockClear()
-  vi.stubEnv('VITE_AMPLITUDE_API_KEY', 'test-key')
-  vi.stubGlobal('fetch', request)
-  vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '1.2.3' }), sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local: {
-   get: vi.fn(async () => ({ ...saved })), set: vi.fn(async (value: object) => { Object.assign(saved, value) }), remove: vi.fn(async () => undefined),
-  } } })
- })
- afterEach(() => vi.unstubAllEnvs())
-
- it('팝업을 다시 열어도 같은 결과는 한 번만 남긴다', async () => {
-  await open(result('COMPLETED', 'ADDED'))
-  await reopen(result('COMPLETED', 'ADDED'))
-  expect(results()).toHaveLength(1)
-  expect(results()[0].event_properties).toEqual({ status: 'COMPLETED', added: 1, failed: 0 })
- })
- it('중단한 이전은 들어간 곡을 확인한 뒤에 남긴다', async () => {
-  await open(result('CANCELLED', 'INTENT'))
-  expect(results()).toHaveLength(0)
-  await reopen(result('CANCELLED', 'ADDED'))
-  expect(results()).toHaveLength(1)
-  expect(results()[0].event_properties).toMatchObject({ status: 'CANCELLED', added: 1 })
- })
-})
-
-describe('이용약관과 개인정보처리방침 동의', () => {
- const storage = () => {
-  const local = { get: vi.fn(async () => ({})), set: vi.fn(async () => undefined), remove: vi.fn(async () => undefined) }
-  vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({ importing: false })) }, storage: { onChanged, local } })
-  return local
- }
- it('동의하지 않았으면 로그인보다 먼저 동의 화면을 보여 주고, 체크해야 시작할 수 있다', async () => {
-  vi.mocked(hasConsented).mockResolvedValueOnce(false)
-  vi.mocked(api).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED'))
-  const local = storage()
-  await act(async () => { root.render(<App />) })
-  expect(element.textContent).toContain('시작하기 전에 확인해 주세요')
-  // 수집 내용은 처리방침 링크만이 아니라 이 화면에서 알리고, 동의하기 전에는 켜지 않는다.
-  expect(element.textContent).toContain('앨범 표지가 보이는 화면 기록을 Amplitude에 보내요')
-  expect(local.set).not.toHaveBeenCalled()
-  expect([...element.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(expect.arrayContaining([
-   'https://muma.page/privacy', 'https://muma.page/terms', 'https://www.youtube.com/t/terms', 'https://policies.google.com/privacy',
-  ]))
-  expect(button('동의하고 시작하기').disabled).toBe(true)
-  await act(async () => element.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click())
-  await click('동의하고 시작하기')
-  expect(recordConsent).toHaveBeenCalledOnce()
-  expect(element.textContent).toContain('Google로 시작하기')
-  expect(local.set).toHaveBeenCalledWith({ muma_analytics_v1: { deviceId: expect.any(String) } })
- })
-})
