@@ -1,4 +1,4 @@
-import type { Job } from '../../service/client'
+import { UNAVAILABLE_NOTICE, type Job } from '../../service/client'
 import { PrimaryButton, ScreenLayout, ScreenHeader, StatCard, IconPlaylist, IconSong, IconExternalLink } from '../../components/ui'
 import { VinylTurntable } from './CompleteScreen'
 
@@ -23,7 +23,7 @@ export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: Resul
   const failed = job.data.items.filter((i) => i.state === 'FAILED')
   // INTENT는 중단할 때 이미 보내 서버가 결과를 확인하고 있는 곡이다.
   const unconfirmed = job.data.items.filter((i) => ['UNCONFIRMED', 'INTENT'].includes(i.state))
-  // SKIPPED는 YouTube Music에서 같은 곡을 찾지 못해 제외한 곡이다.
+  // SKIPPED는 YouTube Music에서 같은 곡을 찾지 못했거나 서비스되지 않아 제외한 곡이다.
   const missed = job.data.items.filter((i) => ['FAILED', 'SKIPPED'].includes(i.state))
   const playlists = job.data.targets.filter((t) => t.remoteId)
   const completed = job.status === 'COMPLETED'
@@ -69,6 +69,7 @@ export function ResultScreen({ job, statusLabel, busy, onBack, onAction }: Resul
           {missed.map((i) => (
             <p key={`${i.source.playlistId}:${i.source.position}`} className="m-0 text-body-small text-[var(--color-text-inverse-2)]">
               {i.source.title} · {i.source.artists}
+              {i.error === 'UNAVAILABLE' && <span className="block text-caption">{UNAVAILABLE_NOTICE}</span>}
             </p>
           ))}
         </div>

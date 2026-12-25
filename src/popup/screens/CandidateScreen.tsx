@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { defaultChoice, itemKey, platformPrefix, songKey, type Item } from '../../service/client'
+import { defaultChoice, itemKey, platformPrefix, songKey, UNAVAILABLE_NOTICE, type Item } from '../../service/client'
 import { fetchSummaries } from '../../service/jobs'
 import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader, SongThumbnail } from '../../components/ui'
 
@@ -92,12 +92,14 @@ interface TrackRowProps {
 
 function SongLabel({ item, dim, strong }: { item: Item; dim?: boolean; strong?: boolean }) {
   const { source } = item
+  const unavailable = item.state === 'UNAVAILABLE'
   return (
     <>
-      <SongThumbnail item={item} />
+      <SongThumbnail item={item} dim={unavailable} />
       <span className={`flex min-w-0 flex-1 flex-col text-[var(--color-text-inverse-2)] ${dim ? 'opacity-60' : ''}`}>
         <span className={`truncate text-[13px] leading-[20px] font-semibold ${strong ? 'text-[var(--color-text-inverse)]' : ''}`}>{source.title}</span>
         <span className="mt-px truncate text-[12px] leading-[16px] font-normal">{source.artists}</span>
+        {unavailable && <span className="mt-px break-words text-[12px] leading-[16px] font-normal text-[var(--color-text-warning)]">{UNAVAILABLE_NOTICE}</span>}
       </span>
     </>
   )
@@ -128,7 +130,7 @@ function MissingRow({ item, choice, onSelect }: TrackRowProps) {
   const selectable = candidates.length > 0
   return (
     <li className="shrink-0">
-      <div title={`${source.title} · ${source.artists}`} className="flex h-[46px] items-center gap-[var(--spacing-12)] px-[2px]">
+      <div title={`${source.title} · ${source.artists}`} className="flex min-h-[46px] items-center gap-[var(--spacing-12)] px-[2px] py-[3px]">
         {/* 뺀 곡은 제목과 가수를 같은 정도로 흐리게 한다. 후보가 없는 곡은 무슨 곡인지 읽어야 하므로 제목만 흐리게 둔다. */}
         <SongLabel item={item} dim={selectable && choice === ''} strong={selectable} />
         {item.state === 'NOT_FOUND' && <span className="shrink-0 text-caption text-[var(--color-text-inverse-2)]">검색 결과 없음</span>}
