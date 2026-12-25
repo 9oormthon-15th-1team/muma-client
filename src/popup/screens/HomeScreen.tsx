@@ -1,5 +1,4 @@
-import { PrimaryButton, ScreenLayout, ScreenHeader, IconPlaylist } from '../../components/ui'
-import { VinylTurntable } from './CompleteScreen'
+import { PrimaryButton, ScreenLayout, ScreenHeader, IconPlaylist, VinylTurntable } from '../../components/ui'
 import type { SourcePlatform } from '../../lib/types'
 
 interface HomeScreenProps {

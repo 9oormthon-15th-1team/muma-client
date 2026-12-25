@@ -1,6 +1,5 @@
 import { UNAVAILABLE_NOTICE, type Job } from '../../service/client'
-import { PrimaryButton, ScreenLayout, ScreenHeader, StatCard, IconPlaylist, IconSong, IconExternalLink } from '../../components/ui'
-import { VinylTurntable } from './CompleteScreen'
+import { PrimaryButton, ScreenLayout, ScreenHeader, StatCard, IconPlaylist, IconSong, IconExternalLink, VinylTurntable } from '../../components/ui'
 
 interface ResultScreenProps {
   job: Job

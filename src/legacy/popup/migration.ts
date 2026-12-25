@@ -1,11 +1,11 @@
-import type { ExtractResult, MelonTrackResult, TargetPlatform } from '../lib/types'
+import type { ExtractResult, MelonTrackResult, TargetPlatform } from '../../lib/types'
 import {
   groupPreviewByPlaylist,
   songSelectionKey,
   spotifySelectionKey,
   type PlaylistExportJob,
   type PlaylistExportStatusMap,
-} from '../lib/playlistPreview'
+} from '../../lib/playlistPreview'
 import { resolveRestoredScreen, type PersistedSession, type Screen } from './sessionState'
 
 // Migration(한 번의 플레이리스트 이전 작업)의 생애주기를 담는 순수 리듀서.

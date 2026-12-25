@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { TargetPlatform } from '../../lib/types'
-import { PrimaryButton, PlatformCard, ScreenLayout, ScreenHeader } from '../../components/ui'
+import type { TargetPlatform } from '../../../lib/types'
+import { PrimaryButton, PlatformCard, ScreenLayout, ScreenHeader } from '../../../components/ui'
 
 type Platform = TargetPlatform | null
 

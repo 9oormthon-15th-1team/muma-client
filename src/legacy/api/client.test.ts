@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import type { MelonTrackRequest } from '../lib/types'
+import type { MelonTrackRequest } from '../../lib/types'
 import {
   exportToSpotify,
   exportToYoutube,

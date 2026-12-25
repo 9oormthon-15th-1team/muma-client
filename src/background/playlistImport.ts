@@ -2,7 +2,7 @@ import { errorCode, track } from '../lib/analytics'
 import { memberKeyFromMlcp } from '../lib/melonClient'
 import { needsSongs, pendingPlaylistKey, songKeys, type LoadedSongs } from '../lib/playlistPreview'
 import type { ExtractResult, Playlist, PlaylistRead, SourcePlatform } from '../lib/types'
-import { extractEachFromMelon, extractFromMelon, openMelonLogin } from '../popup/melonExtraction'
+import { extractEachFromMelon, extractFromMelon, openMelonLogin } from './melonExtraction'
 import { extractEachFromGenie, extractFromGenie, openGenieLogin } from './genieExtraction'
 
 const HEARTBEAT_MS = 20_000

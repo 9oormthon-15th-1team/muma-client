@@ -1,4 +1,4 @@
-import { exportToSpotify, exportToYoutube } from '../api/client'
+import { exportToSpotify, exportToYoutube } from './api/client'
 import type {
   BackgroundRequest,
   ExportToSpotifyResponse,

@@ -17,7 +17,7 @@ import type {
   YoutubeStatusRequest,
   YoutubeStatusResponse,
   YoutubeTokenResponse,
-} from '../lib/types'
+} from '../../lib/types'
 
 // 팝업 → 백그라운드 메시지 어댑터.
 // 요청/응답 와이어 포맷은 lib/types.ts의 BackgroundRequest·*Response 선언이 단일 출처다.

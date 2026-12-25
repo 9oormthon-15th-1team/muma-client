@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { ScreenLayout, ScreenHeader, CheckCircle } from '../../components/ui'
+import { ScreenLayout, ScreenHeader, CheckCircle } from '../../../components/ui'
 
 interface LoadingScreenProps {
   onBack: () => void

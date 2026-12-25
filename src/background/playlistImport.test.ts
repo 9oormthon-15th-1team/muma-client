@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { extractEachFromMelon, extractFromMelon, openMelonLogin } from '../popup/melonExtraction'
+import { extractEachFromMelon, extractFromMelon, openMelonLogin } from './melonExtraction'
 import { importPlaylists, isImporting, isLoadingSongs, loadAllSongs } from './playlistImport'
 import { extractEachFromGenie, extractFromGenie, openGenieLogin } from './genieExtraction'
 
-vi.mock('../popup/melonExtraction', () => ({ extractEachFromMelon: vi.fn(), extractFromMelon: vi.fn(), openMelonLogin: vi.fn(async () => undefined) }))
+vi.mock('./melonExtraction', () => ({ extractEachFromMelon: vi.fn(), extractFromMelon: vi.fn(), openMelonLogin: vi.fn(async () => undefined) }))
 vi.mock('./genieExtraction', () => ({ extractEachFromGenie: vi.fn(), extractFromGenie: vi.fn(), openGenieLogin: vi.fn(async () => undefined) }))
 
 describe('플레이리스트 가져오기', () => {

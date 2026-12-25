@@ -3,7 +3,7 @@ import type {
   MelonTrackResult,
   SpotifyExportRequest,
   YoutubeExportRequest,
-} from '../lib/types'
+} from '../../lib/types'
 
 interface ApiResponse<T = void> {
   meta: { code: string; message?: string }

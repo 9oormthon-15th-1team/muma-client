@@ -6,7 +6,7 @@ import type {
   TargetPlatform,
   TrackCandidate,
 } from '../../lib/types'
-import { previewMelonTracks, previewYoutubeTracks } from '../../api/client'
+import { previewMelonTracks, previewYoutubeTracks } from '../api/client'
 import {
   buildExportTrackIds,
   buildPlaylistExportJobs,
@@ -18,8 +18,8 @@ import {
   type PlaylistPreviewGroup,
 } from '../../lib/playlistPreview'
 import { memberKeyFromMlcp } from '../../lib/melonClient'
-import { loadSession, saveSession } from '../../popup/sessionState'
-import { initialMigrationState, migrationReducer } from '../../popup/migration'
+import { loadSession, saveSession } from './sessionState'
+import { initialMigrationState, migrationReducer } from './migration'
 import {
   getSpotifyStatus,
   getYoutubeStatus,
@@ -28,17 +28,17 @@ import {
   spotifyLogin,
   spotifyLogout,
   youtubeLogin,
-} from '../../popup/backgroundMessages'
-import { extractFromMelon, openMelonLogin, openMyMusicPlaylists } from '../../popup/melonExtraction'
+} from './backgroundMessages'
+import { extractFromMelon, openMelonLogin, openMyMusicPlaylists } from '../../background/melonExtraction'
 import { useSnackbar } from '../../components/ui'
 import { MainScreen } from '../../popup/screens/MainScreen'
-import { GuideScreen } from '../../popup/screens/GuideScreen'
-import { LoadingScreen } from '../../popup/screens/LoadingScreen'
+import { GuideScreen } from './screens/GuideScreen'
+import { LoadingScreen } from './screens/LoadingScreen'
 import { SelectScreen } from '../../popup/screens/SelectScreen'
-import { PlatformScreen } from '../../popup/screens/PlatformScreen'
+import { PlatformScreen } from './screens/PlatformScreen'
 import { MatchingScreen } from '../../popup/screens/MatchingScreen'
-import { ReviewScreen } from '../../popup/screens/ReviewScreen'
-import { CompleteScreen } from '../../popup/screens/CompleteScreen'
+import { ReviewScreen } from './screens/ReviewScreen'
+import { CompleteScreen } from './screens/CompleteScreen'
 
 // 멜론 로그인 사용자의 memberKey를 쿠키에서 읽는다(팝업 전용, 페이지 무관).
 // 멜론은 memberKey를 `keyCookie` 쿠키에 평문 숫자로 저장한다(우선). 없으면 MLCP(base64) 폴백.

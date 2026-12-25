@@ -1,4 +1,4 @@
-import { PrimaryButton, ScreenLayout, ScreenHeader, IconPlaylist } from '../../components/ui'
+import { PrimaryButton, ScreenLayout, ScreenHeader, IconPlaylist } from '../../../components/ui'
 
 interface GuideScreenProps {
   onBack: () => void

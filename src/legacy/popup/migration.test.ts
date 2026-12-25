@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ExtractResult, MelonTrackResult, TrackCandidate } from '../lib/types'
+import type { ExtractResult, MelonTrackResult, TrackCandidate } from '../../lib/types'
 import { initialMigrationState, migrationReducer, type MigrationState } from './migration'
 
 function makeTrack(id: string): TrackCandidate {

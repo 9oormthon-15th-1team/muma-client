@@ -1,4 +1,4 @@
-import type { ExtractResult, MelonTrackResult, TargetPlatform } from '../lib/types'
+import type { ExtractResult, MelonTrackResult, TargetPlatform } from '../../lib/types'
 
 export type Screen =
   | 'main'

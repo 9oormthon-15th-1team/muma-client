@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { MelonTrackResult } from '../../lib/types'
-import { spotifySelectionKey } from '../../lib/playlistPreview'
-import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader, StatCard } from '../../components/ui'
+import type { MelonTrackResult } from '../../../lib/types'
+import { spotifySelectionKey } from '../../../lib/playlistPreview'
+import { PrimaryButton, CheckCircle, ScreenLayout, ScreenHeader, StatCard } from '../../../components/ui'
 
 interface ReviewScreenProps {
   onBack: () => void
