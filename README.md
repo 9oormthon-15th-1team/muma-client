@@ -59,8 +59,7 @@ src/
 ├── options/        # 설정 페이지
 ├── lib/            # 멜론·지니 요청과 파싱, 약관 동의, 공용 타입
 ├── service/        # muma 서버 API 클라이언트
-├── components/ui/  # 공용 UI 컴포넌트
-└── legacy/         # 보존용 Spotify 코드. 현재 확장에서는 쓰지 않습니다
+└── components/ui/  # 공용 UI 컴포넌트
 manifest.config.ts  # 확장 권한과 진입점 설정
 ```
 
