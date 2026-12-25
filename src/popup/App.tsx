@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, createJob, defaultChoice, google, isRunning, itemKey, recoverPending, type AfterConnect, type Job, type JobSummary } from '../service/client'
-import { fetchJob, fetchSummaries, refreshJob } from '../service/jobs'
+import { fetchJob, fetchSummaries } from '../service/jobs'
 import { needsSongs, pendingPlaylistKey, songKeys, songSelectionKey, withSongs, withSongSelection, type LoadedSongs } from '../lib/playlistPreview'
 import { PrimaryButton, ScreenLayout, ScreenHeader } from '../components/ui'
 import type { ExtractResult, Playlist, SourcePlatform } from '../lib/types'
@@ -15,51 +15,9 @@ import { AccountScreen } from './screens/AccountScreen'
 import { ConsentScreen } from './screens/ConsentScreen'
 import { hasConsented, recordConsent } from '../lib/policy'
 import { enableAnalytics, track, trackOnce } from '../lib/analytics'
-
-const FAST_POLL_MS = 500
-const POLL_MS = 2000
-const FAST_POLL_PERIOD_MS = 15_000
-// 찾은 곡이 바로 보이도록 처음에는 자주 확인한다. 계속 자주 확인하면 서버의 시간당 요청 한도를 넘으므로 곧 간격을 늘린다.
-// 중단한 이전의 결과를 기다리는 최대 시간. 서버가 다시 시작되면 결과가 오지 않을 수 있다.
-const SETTLE_MS = 120_000
-const pollDelay = (elapsed: number) => (elapsed < FAST_POLL_PERIOD_MS ? FAST_POLL_MS : POLL_MS)
-
-// 서버가 받는 곡 수(muma.max-tracks, muma.max-playlist-tracks)와 같아야 한다.
-const MAX_TRACKS = 5000
-const MAX_PLAYLIST_TRACKS = 1000
-
-const labels: Record<string, string> = {
-  QUEUED: '접수됨',
-  RUNNING: '진행 중',
-  COMPLETED: '처리 완료',
-  PARTIAL: '일부 실패',
-  FAILED: '실패',
-  CANCELLED: '중단됨',
-  RECONNECT_REQUIRED: 'Google 재연결 필요',
-  QUOTA_PAUSED: '오늘의 이전 한도에 도달했습니다',
-}
-const messages: Record<string, string> = {
-  ACTIVE_JOB_EXISTS: '이미 진행 중인 작업이 있어요. 최근 내역에서 확인해 주세요.',
-  RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
-  DAILY_SEARCH_LIMIT: `하루에 찾을 수 있는 ${MAX_TRACKS.toLocaleString()}곡을 넘어요. 곡을 줄이거나 내일 다시 시도해 주세요.`,
-  WAIT_FOR_SAFE_STOP: '진행 중인 작업이 아직 끝나지 않았어요. 잠시 후 다시 삭제해 주세요.',
-  MAINTENANCE: '지금은 점검 중이에요. 잠시 후 다시 시도해 주세요.',
-  'Failed to fetch': '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
-  SESSION_EXPIRED: '로그인이 만료됐어요. 다시 로그인해 주세요.',
-  UNAUTHORIZED: '로그인이 만료됐어요. 다시 로그인해 주세요.',
-  RECONNECT_REQUIRED: 'Google 연결이 끊겼어요. 옮기기를 다시 눌러 주세요.',
-  YOUTUBE_PERMISSION_REQUIRED: 'YouTube 권한이 빠졌어요. 옮기려면 Google 화면에서 YouTube 계정 관리 항목을 체크해 주세요.',
-  YOUTUBE_CHANNEL_REQUIRED: '이 Google 계정에는 YouTube 채널이 없어요. YouTube에서 채널을 만든 뒤 다시 연결해 주세요.',
-  YOUTUBE_CONNECT_FAILED: 'YouTube를 확인하지 못했어요. 옮길 때 한 번 더 연결해 주세요.',
-  QUOTA_PAUSED: '오늘의 이전 한도에 도달했어요. 내일 다시 시도해 주세요.',
-  GOOGLE_ACCOUNT_MISMATCH: '로그인한 계정과 다른 Google 계정이에요. 같은 계정으로 연결해 주세요.',
-  GOOGLE_AUTH_CANCELLED: 'Google 연결을 취소했어요. 다시 시도해 주세요.',
-  GOOGLE_AUTH_FAILED: 'Google 연결에 실패했어요. 다시 시도해 주세요.',
-  INVALID_OAUTH_STATE: '연결 시간이 지났어요. 다시 시도해 주세요.',
-  CHANNEL_MISMATCH:'이전을 시작할 때 사용한 YouTube 채널로 연결해 주세요.',
-  NO_TRACKS_SELECTED: 'YouTube Music에서 옮길 수 있는 곡을 찾지 못했어요.',
-  'The user did not approve access.': 'Google 연결 창이 닫혀 연결하지 못했어요. 다시 시도해 주세요.',
-}
+import { ERROR_MESSAGES, errorText, MAX_PLAYLIST_TRACKS, MAX_TRACKS, STATUS_LABELS } from './messages'
+import { isSettling, useJobPolling } from './useJobPolling'
+import { useExtensionStorageSync } from './useExtensionStorageSync'
 
 type View = 'home' | 'flow' | 'history' | 'account'
 type Selection = Record<string, boolean>
@@ -69,14 +27,6 @@ const selectionKeys = (playlist: Playlist) => {
   if (!playlist.pendingSongs) return songKeys(playlist).map(({ key }) => key)
   return playlist.pendingSongs.expectedCount === 0 ? [] : [pendingPlaylistKey(playlist)]
 }
-
-const errorText = (e: unknown) => {
-  const message = e instanceof Error ? e.message : '처리하지 못했습니다.'
-  return messages[message] ?? message
-}
-
-/** 중단했지만 이미 보낸 곡이 들어갔는지 서버가 아직 확인하는 중인지 */
-const isSettling = (job: Job) => job.status === 'CANCELLED' && job.data.items.some((i) => i.state === 'INTENT')
 
 // 로그아웃·탈퇴 시 지울 세션/작업 키. 약관 동의(muma_consent_v1)와 분석 설정(muma_analytics_v1)은 남겨 둔다.
 const SESSION_STORAGE_KEYS = [
@@ -142,7 +92,7 @@ export function App() {
     const { muma_notice_v2: notice } = await chrome.storage.local.get('muma_notice_v2')
     if (notice) {
       await chrome.storage.local.remove('muma_notice_v2')
-      setError(messages[notice] ?? notice)
+      setError(ERROR_MESSAGES[notice] ?? notice)
     }
     try {
       const { youtubeConnected } = await api<{ youtubeConnected: boolean }>('/me')
@@ -169,7 +119,7 @@ export function App() {
     }
     // 이어서 볼 것이 없으면 첫 화면이 같은 안내를 하므로, 제목을 가리는 알림은 지운다.
     if (!saved.muma_active_v2 && !saved.muma_draft_v2) {
-      setError((previous) => (previous === messages.YOUTUBE_PERMISSION_REQUIRED ? '' : previous))
+      setError((previous) => (previous === ERROR_MESSAGES.YOUTUBE_PERMISSION_REQUIRED ? '' : previous))
     }
     if (saved.muma_active_v2) {
       try {
@@ -201,62 +151,19 @@ export function App() {
   // 처음 동의한 직후도 한 번 연 것으로 센다.
   useEffect(() => { if (consented) void track('popup_opened') }, [consented])
 
-  // 백그라운드가 이전을 접수하거나 가져오기를 마치면, 열려 있는 팝업의 화면을 바꾼다.
-  useEffect(() => {
-    const onChanged = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if (changes.muma_move_v2) setMovingId(changes.muma_move_v2.newValue?.matchId)
-      const active = changes.muma_active_v2?.newValue
-      if (active?.kind === 'TRANSFER') void fetchJob(active.kind, active.id).then((next) => { setJob(next); setView('flow') }).catch(() => {})
-      const draft = changes.muma_draft_v2
-      if (draft?.newValue && draft.newValue.extracted.extractedAt !== draft.oldValue?.extracted.extractedAt) {
-        setExtracted(draft.newValue.extracted)
-        setSelected(draft.newValue.selected)
-        setJob(undefined)
-        setView('flow')
-        setExtracting(false)
-      }
-      const songs: LoadedSongs | undefined = changes.muma_songs_v2?.newValue
-      if (songs) {
-        setLoadingSongs(!songs.done)
-        setExtracted((previous) => previous?.extractedAt === songs.extractedAt
-          ? { ...previous, playlists: withSongs(previous.playlists, songs.playlists) } : previous)
-        setSelected((previous) => withSongSelection(previous, songs.playlists))
-      }
-      const notice = changes.muma_notice_v2?.newValue
-      if (notice) {
-        setError(messages[notice] ?? notice)
-        setExtracting(false)
-        void chrome.storage.local.remove('muma_notice_v2')
-      }
-    }
-    chrome.storage.onChanged.addListener(onChanged)
-    return () => chrome.storage.onChanged.removeListener(onChanged)
-  }, [])
+  useExtensionStorageSync({
+    setMovingId,
+    setJob,
+    setView,
+    setExtracted,
+    setSelected,
+    setExtracting,
+    setLoadingSongs,
+    setError,
+  })
 
   const moving = !!job && job.id === movingId
-  useEffect(() => {
-    const settling = !!job && isSettling(job)
-    if (!job || !(isRunning(job) || moving || settling)) return
-    let current = true
-    // 그 뒤에 바뀐 곡만 받아 합치도록 마지막으로 받은 작업을 기억한다.
-    let known = job
-    let timer: ReturnType<typeof setTimeout>
-    const started = Date.now()
-    const next = () => {
-      if (settling && Date.now() - started > SETTLE_MS) return
-      timer = setTimeout(() => {
-        void refreshJob(known)
-          .then((latest) => {
-            known = latest
-            if (current) setJob(latest)
-          })
-          .catch(() => setError('진행 상태를 불러오지 못했습니다. 다시 열어 확인해 주세요.'))
-          .finally(() => { if (current) next() })
-      }, pollDelay(Date.now() - started))
-    }
-    next()
-    return () => { current = false; clearTimeout(timer) }
-  }, [job?.id, job?.status, moving, !!job && isSettling(job)])
+  useJobPolling(job, moving, setJob, setError)
 
   // 끝난 작업의 결과를 처음 본 시점을 남긴다. 결과를 보지 않으면 남지 않으므로 정확한 완료 수는 서버 지표로 센다.
   // 중단한 직후에는 들어간 곡 수가 바뀔 수 있어 확인이 끝난 뒤에 남긴다.
@@ -489,7 +396,7 @@ export function App() {
       return (
         <ResultScreen
           job={current}
-          statusLabel={labels[current.status] ?? current.status}
+          statusLabel={STATUS_LABELS[current.status] ?? current.status}
           busy={busy}
           onBack={goHome}
           onAction={(action) => void run(() => update(action))}
@@ -499,7 +406,7 @@ export function App() {
     if (current.status !== 'COMPLETED') {
       return (
         <ScreenLayout onBack={goHome}>
-          <ScreenHeader title="검색을 마치지 못했어요" subtitle={labels[current.status] ?? current.status} />
+          <ScreenHeader title="검색을 마치지 못했어요" subtitle={STATUS_LABELS[current.status] ?? current.status} />
         </ScreenLayout>
       )
     }
@@ -547,7 +454,7 @@ export function App() {
         </ScreenLayout>
       )
     }
-    if (view === 'history') return <HistoryScreen jobs={history} labels={labels} onBack={goHome} onOpen={(summary) => void run(() => openJob(summary))} />
+    if (view === 'history') return <HistoryScreen jobs={history} labels={STATUS_LABELS} onBack={goHome} onOpen={(summary) => void run(() => openJob(summary))} />
     if (view === 'account') {
       return (
         <AccountScreen
